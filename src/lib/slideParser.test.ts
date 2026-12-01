@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   createEmptySlideCard,
+  insertSlideMarkers,
+  slideStartPages,
   normalizeDeck,
   parseSlides,
   serializeSlides,
@@ -106,4 +108,42 @@ describe('structural edits (pagebreak dialect)', () => {
     expect(out.match(/#pagebreak/g)?.length).toBe(3);
     expect(out.startsWith('#set text(size: 20pt)\n\n= スライド 1')).toBe(true);
   });
+});
+
+describe('insertSlideMarkers', () => {
+	const strip = (s: string) => s.replace(/#context \[#metadata\(\(\d+, here\(\)\.page\(\)\)\)<__typlanets_card>\]/g, '');
+
+	it('pagebreak 方言: 行数を変えずに各スライドへ目印を入れる', () => {
+		const src = '#import "template.typ": *\n#show: project.with(title: "T")\n\n= A\na\n\n#pagebreak()\n\n= B\nb\n';
+		const { source, inserts } = insertSlideMarkers(src);
+		expect(inserts).toHaveLength(2);
+		expect(source.split('\n')).toHaveLength(src.split('\n').length);
+		expect(strip(source)).toBe(src);
+		// 2 枚目は #pagebreak() の直後
+		expect(source).toContain('#pagebreak()#context [#metadata((1, here().page()))<__typlanets_card>]');
+		// 1 枚目は共通設定の後の空行
+		expect(source.split('\n')[2]).toBe('#context [#metadata((0, here().page()))<__typlanets_card>]');
+	});
+
+	it('共通設定の直後に空行がなければ ; で式を終わらせてから置く', () => {
+		const src = '#show: project\n= A\n';
+		const { source } = insertSlideMarkers(src);
+		expect(source.split('\n')[0]).toBe('#show: project;#context [#metadata((0, here().page()))<__typlanets_card>]');
+	});
+
+	it('slide-call 方言: 本文ブロックの先頭に入れる', () => {
+		const src = '#import "@preview/x:0.1.0": *\n\n#slide(title: "a")[\n  A\n]\n\n#slide[B]\n';
+		const { source, inserts } = insertSlideMarkers(src);
+		expect(inserts).toHaveLength(2);
+		expect(source).toContain('#slide(title: "a")[#context');
+		expect(source).toContain('#slide[#context');
+		expect(strip(source)).toBe(src);
+	});
+});
+
+describe('slideStartPages', () => {
+	it('目印のページから開始ページを作り、欠けた分は前の次のページで補う', () => {
+		expect(slideStartPages(4, [[0, 2], [1, 3], [3, 6]])).toEqual([1, 2, 3, 5]);
+		expect(slideStartPages(2, null)).toEqual([0, 1]);
+	});
 });

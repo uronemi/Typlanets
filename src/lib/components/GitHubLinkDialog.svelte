@@ -355,7 +355,7 @@
 				</Button>
 				{#if checkResult}
 					{#if !checkResult.branchExists}
-						<Banner tone="info">ブランチがまだないか、空のリポジトリです。最初の Push で作成されます。</Banner>
+						<Banner tone="info">ブランチは最初の Push で作成されます。</Banner>
 					{:else if checkResult.conflictingFiles.length > 0}
 						<Banner tone="warning">
 							同名のファイルが {checkResult.conflictingFiles.length} 件あり、Push すると上書きされます:
@@ -381,7 +381,7 @@
 			</div>
 			<label class="field">
 				<span class="field-label">説明（任意）</span>
-				<input class="input" bind:value={newRepoDesc} placeholder="Typst で書いた文書" disabled={busy} />
+				<input class="input" bind:value={newRepoDesc} placeholder="Typst で書いたドキュメント" disabled={busy} />
 			</label>
 			<label class="checkbox">
 				<input type="checkbox" bind:checked={newRepoPrivate} disabled={busy} />

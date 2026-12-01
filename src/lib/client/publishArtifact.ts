@@ -34,27 +34,27 @@ const MAX_PDF_BYTES = 30 * 1024 * 1024; // 30MB（サーバ側の上限と揃え
 const MAX_TOTAL_SVG_BYTES = 40 * 1024 * 1024; // 40MB
 
 /**
- * SVG 文字列の width / height 属性または viewBox から寸法（pt/px 数値）を抽出する
+ * ページ SVG の寸法（pt）を、先頭の <svg> タグの viewBox（なければ width / height 属性）から取り出す。
+ * typst.ts の root には文書全体の大きさを表す data-width / data-height が残るため、
+ * 属性名の直前が空白のものだけを見る（\bwidth だと data-width にも一致してしまう）。
  */
 export function extractSvgDimensions(svgText: string, pageNumber: number): ArtifactPageDimension {
-	const widthMatch = svgText.match(/<svg[^>]*\bwidth=["']([0-9.]+)/i);
-	const heightMatch = svgText.match(/<svg[^>]*\bheight=["']([0-9.]+)/i);
+	const tag = svgText.match(/<svg\b[^>]*>/i)?.[0] ?? '';
+	const valid = (w: number, h: number) => Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0;
 
-	if (widthMatch && heightMatch) {
-		const width = Number.parseFloat(widthMatch[1]);
-		const height = Number.parseFloat(heightMatch[1]);
-		if (Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0) {
-			return { page: pageNumber, width, height };
-		}
+	const viewBox = tag.match(/\sviewBox=["']\s*[-0-9.]+[\s,]+[-0-9.]+[\s,]+([0-9.]+)[\s,]+([0-9.]+)/i);
+	if (viewBox) {
+		const width = Number.parseFloat(viewBox[1]);
+		const height = Number.parseFloat(viewBox[2]);
+		if (valid(width, height)) return { page: pageNumber, width, height };
 	}
 
-	const viewBoxMatch = svgText.match(/<svg[^>]*\bviewBox=["']\s*[-0-9.]+\s+[-0-9.]+\s+([0-9.]+)\s+([0-9.]+)/i);
-	if (viewBoxMatch) {
-		const width = Number.parseFloat(viewBoxMatch[1]);
-		const height = Number.parseFloat(viewBoxMatch[2]);
-		if (Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0) {
-			return { page: pageNumber, width, height };
-		}
+	const w = tag.match(/\swidth=["']([0-9.]+)/i);
+	const h = tag.match(/\sheight=["']([0-9.]+)/i);
+	if (w && h) {
+		const width = Number.parseFloat(w[1]);
+		const height = Number.parseFloat(h[1]);
+		if (valid(width, height)) return { page: pageNumber, width, height };
 	}
 
 	// フォールバック（A4 縦相当）

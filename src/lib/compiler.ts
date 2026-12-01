@@ -1,6 +1,7 @@
-import { getUserFontBytes } from './userFonts';
+import { ensureCatalogFontsFor, getUserFontBytes } from './userFonts';
 import { listGlobalPreloadFiles } from './preloadFiles';
 import type { ProjectFile } from './storage/types';
+import { insertSlideMarkers, parseSlides, slideStartPages, SLIDE_MARKER_LABEL, type MarkerInsert } from './slideParser';
 
 /* ------------------------------------------------------------------ */
 /* typst.ts の初期化                                                   */
@@ -110,7 +111,13 @@ export type Diagnostic = {
 };
 
 export type CompileResult =
-  | { ok: true; svg: string; diagnostics: Diagnostic[] }
+  | {
+      ok: true;
+      svg: string;
+      diagnostics: Diagnostic[];
+      /** trackSlides 指定時のみ。各スライド（カード）の開始ページ（0 始まり） */
+      slideStarts?: number[];
+    }
   | { ok: false; error: string; diagnostics: Diagnostic[] };
 
 export type PdfResult = { ok: true; pdf: Uint8Array } | { ok: false; error: string };
@@ -124,7 +131,12 @@ export interface CompileInput {
   preloadFiles?: ProjectFile[];
   inputs?: Record<string, string>;
   pagePreset?: PagePreset;
+  /** スライドモードのプレビューで、各カードがどのページから始まるかも調べる */
+  trackSlides?: boolean;
 }
+
+/** エントリファイルに差し込んだカードの目印 */
+type SlideTracking = { entryPath: string; inserts: MarkerInsert[]; slideCount: number };
 
 /* ------------------------------------------------------------------ */
 /* 直列化キュー                                                        */
@@ -190,7 +202,7 @@ async function syncFiles(compiler: TypstCompilerLike, files: ProjectFile[]): Pro
 }
 
 // グローバルプリロード → プロジェクトプリロード → 通常ファイル の優先度でマージする
-async function mergeFiles(input: CompileInput): Promise<ProjectFile[]> {
+async function mergeFiles(input: CompileInput): Promise<{ files: ProjectFile[]; tracking: SlideTracking | null }> {
   let globalFiles: ProjectFile[] = [];
   try {
     globalFiles = await listGlobalPreloadFiles();
@@ -200,6 +212,17 @@ async function mergeFiles(input: CompileInput): Promise<ProjectFile[]> {
   for (const f of globalFiles) merged.set(f.path, f);
   for (const f of input.preloadFiles ?? []) merged.set(f.path, f);
   for (const f of input.files) merged.set(f.path, f);
+
+  let tracking: SlideTracking | null = null;
+  const entry = merged.get(input.entryFile);
+  if (input.trackSlides && entry?.kind === 'text') {
+    const { source, inserts } = insertSlideMarkers(entry.content);
+    const slideCount = inserts.length === 0 ? 0 : countSlides(entry.content);
+    if (inserts.length > 0) {
+      merged.set(entry.path, { ...entry, content: source });
+      tracking = { entryPath: entry.path, inserts, slideCount };
+    }
+  }
 
   // スライド用紙設定は、元ファイルを書き換えず「設定＋include」だけのラッパーで行う。
   // 元ファイルの行番号・列番号は一切ずれない。
@@ -212,7 +235,37 @@ async function mergeFiles(input: CompileInput): Promise<ProjectFile[]> {
       updatedAt: 0
     });
   }
-  return Array.from(merged.values());
+  return { files: Array.from(merged.values()), tracking };
+}
+
+function countSlides(source: string): number {
+  return parseSlides(source).cards.filter((c) => c.kind === 'slide').length;
+}
+
+/** 目印を差し込んだ行の診断の列番号を、元のソースの列番号に戻す */
+function restoreColumns(diagnostics: Diagnostic[], tracking: SlideTracking | null): Diagnostic[] {
+  if (!tracking) return diagnostics;
+  const fix = (line: number, col: number) => {
+    let shift = 0;
+    for (const ins of tracking.inserts) {
+      if (ins.line === line && col > ins.col) shift += Math.min(ins.length, col - ins.col);
+    }
+    return col - shift;
+  };
+  return diagnostics.map((d) => {
+    if ((d.path ?? '') !== tracking.entryPath) return d;
+    return { ...d, startCol: fix(d.startLine, d.startCol), endCol: fix(d.endLine, d.endCol) };
+  });
+}
+
+/** 診断が差し込んだ目印の位置で起きているか（目印のせいでエラーになった可能性がある） */
+function touchesMarker(diagnostics: Diagnostic[], tracking: SlideTracking): boolean {
+  return diagnostics.some(
+    (d) =>
+      d.severity === 'error' &&
+      (d.path ?? '') === tracking.entryPath &&
+      tracking.inserts.some((ins) => ins.line >= d.startLine && ins.line <= d.endLine)
+  );
 }
 
 function mainPathOf(input: CompileInput): string {
@@ -241,7 +294,7 @@ function parseDiagnostic(raw: any): Diagnostic {
   const path = rawPath ? rawPath.replace(/^\/project\//, '').replace(/^\/+/, '') : undefined;
   return {
     severity,
-    message: String(raw?.message ?? '不明なエラー'),
+    message: friendlyMessage(String(raw?.message ?? '不明なエラー')),
     startLine,
     startCol,
     endLine,
@@ -249,6 +302,19 @@ function parseDiagnostic(raw: any): Diagnostic {
     range,
     path
   };
+}
+
+// typst.ts の英語メッセージのうち、原因が分かりにくいものを置き換える
+function friendlyMessage(message: string): string {
+  // 存在しないファイルは「プロジェクト外へのアクセス」として報告される
+  if (message.startsWith('failed to load file (access denied)')) {
+    return 'ファイルが見つかりません。パスと、プリロード・共通テンプレートにファイルがあるかを確認してください。';
+  }
+  const version = message.match(/package requires Typst ([\d.]+) or newer \(current version is ([\d.]+)\)/);
+  if (version) {
+    return `このパッケージは Typst ${version[1]} 以上が必要です（Typlanets は ${version[2]}）。古い版のパッケージを指定してください。`;
+  }
+  return message;
 }
 
 function formatDiagnostics(diagnostics: Diagnostic[]): string {
@@ -263,27 +329,65 @@ function formatDiagnostics(diagnostics: Diagnostic[]): string {
 
 let previewGeneration = 0;
 
+/**
+ * キュー内で呼ぶ。ファイルをまとめ、ソースで使われている配布フォントを必要なら取得してから typst を返す。
+ * 新しいフォントを取得したときは、そのフォントを読み込むよう typst を作り直す。
+ */
+async function prepare(input: CompileInput) {
+  const { files: allFiles, tracking } = await mergeFiles(input);
+  const texts = allFiles.flatMap((f) => (f.kind === 'text' ? [f.content] : []));
+  if (await ensureCatalogFontsFor(texts)) {
+    typstPromise = null;
+    mounted.clear();
+  }
+  return { typst: await getTypst(), allFiles, tracking };
+}
+
 async function runSvgCompile(input: CompileInput, isStale: () => boolean): Promise<CompileResult | null> {
   if (isStale()) return null;
   try {
-    const [typst, allFiles] = await Promise.all([getTypst(), mergeFiles(input)]);
+    const prepared = await prepare(input);
+    const { typst } = prepared;
+    let { allFiles, tracking } = prepared;
     if (isStale()) return null;
     const compiler = await typst.getCompiler();
-    await syncFiles(compiler, allFiles);
+    const mainFilePath = mainPathOf(input);
+    const inputs = input.inputs ?? {};
 
-    const res = await compiler.compile({
-      mainFilePath: mainPathOf(input),
-      inputs: input.inputs ?? {},
-      diagnostics: 'full'
-    });
+    await syncFiles(compiler, allFiles);
+    let res = await compiler.compile({ mainFilePath, inputs, diagnostics: 'full' });
     if (isStale()) return null;
 
-    const diagnostics = parseDiagnostics(res?.diagnostics);
+    // 目印のせいで壊れた可能性があれば、目印なしでやり直す
+    if (tracking && !res?.result && touchesMarker(parseDiagnostics(res?.diagnostics), tracking)) {
+      ({ files: allFiles } = await mergeFiles({ ...input, trackSlides: false }));
+      tracking = null;
+      await syncFiles(compiler, allFiles);
+      res = await compiler.compile({ mainFilePath, inputs, diagnostics: 'full' });
+      if (isStale()) return null;
+    }
+
+    const diagnostics = restoreColumns(parseDiagnostics(res?.diagnostics), tracking);
 
     if (res?.result) {
       const svg = await typst.svg({ vectorData: res.result });
       if (isStale()) return null;
-      return { ok: true, svg, diagnostics };
+      let slideStarts: number[] | undefined;
+      if (input.trackSlides) {
+        let found: unknown = null;
+        if (tracking) {
+          try {
+            found = await compiler.runWithWorld({ mainFilePath, inputs }, async (world) => {
+              await world.compile({ diagnostics: 'none' });
+              return world.query({ selector: `<${SLIDE_MARKER_LABEL}>`, field: 'value' });
+            });
+          } catch {}
+        }
+        const entry = input.files.find((f) => f.path === input.entryFile);
+        const count = tracking?.slideCount ?? (entry?.kind === 'text' ? countSlides(entry.content) : 0);
+        slideStarts = slideStartPages(count, found);
+      }
+      return { ok: true, svg, diagnostics, slideStarts };
     }
 
     const error = diagnostics.length > 0 ? formatDiagnostics(diagnostics) : 'コンパイルに失敗しました。';
@@ -305,14 +409,14 @@ export function compilePreview(input: CompileInput): Promise<CompileResult | nul
 
 /** 公開などで使う、打ち切られない SVG コンパイル */
 export function compileSvg(input: CompileInput): Promise<CompileResult> {
-  return enqueue(async () => (await runSvgCompile(input, () => false))!);
+  return enqueue(async () => (await runSvgCompile({ ...input, trackSlides: false }, () => false))!);
 }
 
 /** プロジェクト全体を PDF バイト列にコンパイルする */
 export function compilePdf(input: CompileInput): Promise<PdfResult> {
   return enqueue(async () => {
     try {
-      const [typst, allFiles] = await Promise.all([getTypst(), mergeFiles(input)]);
+      const { typst, allFiles } = await prepare({ ...input, trackSlides: false });
       const compiler = await typst.getCompiler();
       await syncFiles(compiler, allFiles);
 

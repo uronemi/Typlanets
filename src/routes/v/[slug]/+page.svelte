@@ -114,7 +114,7 @@
 		<div class="title-block">
 			<h1 title={artifact.title}>{artifact.title}</h1>
 			<span class="meta">
-				{isSlide ? 'スライド' : '文書'} · {pages.length} ページ
+				{isSlide ? 'スライド' : 'ドキュメント'} · {pages.length} ページ
 				{#if artifact.updatedAt}· {formatDate(artifact.updatedAt)} 更新{/if}
 			</span>
 		</div>

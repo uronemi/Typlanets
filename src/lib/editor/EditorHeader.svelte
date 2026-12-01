@@ -103,7 +103,7 @@
 			value={session.mode}
 			onChange={(m) => session.setMode(m)}
 			options={[
-				{ value: 'pdf', label: '文書', icon: FileText },
+				{ value: 'pdf', label: 'ドキュメント', icon: FileText },
 				{ value: 'slide', label: 'スライド', icon: Presentation }
 			]}
 		/>

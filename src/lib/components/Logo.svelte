@@ -16,7 +16,6 @@
 			stroke-width="1.8"
 			transform="rotate(-22 16 16)"
 		/>
-		<circle cx="26.5" cy="7" r="1.3" fill="currentColor" />
 	</svg>
 	{#if wordmark}<span class="word">Typlanets</span>{/if}
 </span>

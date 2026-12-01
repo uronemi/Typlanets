@@ -4,6 +4,7 @@
 		ChevronLeft,
 		ChevronRight,
 		CircleAlert,
+		Copy,
 		Minus,
 		Plus,
 		TriangleAlert,
@@ -11,6 +12,7 @@
 	import IconButton from '#lib/ui/IconButton.svelte';
 	import SegmentedControl from '#lib/ui/SegmentedControl.svelte';
 	import Spinner from '#lib/ui/Spinner.svelte';
+	import { toast } from '#lib/ui/toast.svelte.ts';
 	import SvgView from './SvgView.svelte';
 	import type { Diagnostic } from '#lib/compiler.ts';
 	import type { SlideAspect } from '#lib/slideParser.ts';
@@ -91,6 +93,23 @@
 			onSlideIndexChange(Math.max(0, safeIndex - 1));
 		}
 	}
+
+	function locationOf(d: Diagnostic): string {
+		return `${d.path ? `${d.path}:` : ''}${d.startLine}:${d.startCol}`;
+	}
+
+	function formatDiagnostic(d: Diagnostic): string {
+		return `${d.severity === 'error' ? 'error' : 'warning'}: ${d.message} (${locationOf(d)})`;
+	}
+
+	async function copyText(text: string) {
+		try {
+			await navigator.clipboard.writeText(text);
+			toast.success('コピーしました。');
+		} catch {
+			toast.error('コピーできませんでした。');
+		}
+	}
 </script>
 
 <div class="preview-pane">
@@ -115,7 +134,7 @@
 				options={[
 					{ value: '16:9', label: '16:9' },
 					{ value: '4:3', label: '4:3' },
-					{ value: 'custom', label: '指定なし', title: '比率を指定せず、ソース内の #set page(...) をそのまま使います' }
+					{ value: 'custom', label: '指定なし', title: 'ソースの #set page(...) に従う' }
 				]}
 			/>
 		{/if}
@@ -155,7 +174,7 @@
 			</div>
 		{:else if stageSvg}
 			<div class="paper" class:stale={errorCount > 0} style:width="{zoom}%" style:max-width="{Math.round(9 * zoom)}px">
-				<SvgView svg={stageSvg} shadow={mode !== 'slide'} />
+				<SvgView svg={stageSvg} paper={mode !== 'slide' || pageCount === 0} />
 			</div>
 		{/if}
 		{#if error && diagnostics.length === 0}
@@ -184,6 +203,7 @@
 
 	{#if diagnostics.length > 0}
 		<section class="diagnostics" class:open={diagOpen} aria-label="問題">
+			<div class="diag-bar">
 			<button type="button" class="diag-head" aria-expanded={diagOpen} onclick={() => (diagOpen = !diagOpen)}>
 				<span class="diag-chev" class:open={diagOpen}><ChevronDown size={14} aria-hidden={true} /></span>
 				<span class="diag-title">問題</span>
@@ -197,19 +217,22 @@
 					<span class="diag-note">直前に成功したプレビューを表示しています</span>
 				{/if}
 			</button>
+			<IconButton icon={Copy} label="すべてコピー" size="sm" onclick={() => copyText(diagnostics.map(formatDiagnostic).join('\n'))} />
+			</div>
 			{#if diagOpen}
 				<ul class="diag-list">
 					{#each diagnostics as d, i (i)}
-						<li>
-							<button type="button" class="diag-item" onclick={() => onDiagnosticClick(d)}>
-								{#if d.severity === 'error'}
-									<CircleAlert size={14} class="ic-error" aria-label="エラー" />
-								{:else}
-									<TriangleAlert size={14} class="ic-warning" aria-label="警告" />
-								{/if}
-								<span class="diag-msg">{d.message}</span>
-								<span class="diag-loc">{d.path ?? ''}{d.path ? ':' : ''}{d.startLine}:{d.startCol}</span>
+						<li class="diag-item">
+							{#if d.severity === 'error'}
+								<CircleAlert size={14} class="ic-error" aria-label="エラー" />
+							{:else}
+								<TriangleAlert size={14} class="ic-warning" aria-label="警告" />
+							{/if}
+							<span class="diag-msg">{d.message}</span>
+							<button type="button" class="diag-loc" title="この位置へ移動" onclick={() => onDiagnosticClick(d)}>
+								{locationOf(d)}
 							</button>
+							<IconButton icon={Copy} label="コピー" size="sm" class="diag-copy" onclick={() => copyText(formatDiagnostic(d))} />
 						</li>
 					{/each}
 				</ul>
@@ -337,6 +360,7 @@
 		color: var(--danger);
 		white-space: pre-wrap;
 		font-size: var(--fs-sm);
+		user-select: text;
 	}
 
 	.thumbs {
@@ -391,7 +415,16 @@
 		background: var(--surface);
 	}
 
+	.diag-bar {
+		display: flex;
+		align-items: center;
+		padding-right: 6px;
+		flex: none;
+	}
+
 	.diag-head {
+		flex: 1;
+		min-width: 0;
 		display: flex;
 		align-items: center;
 		gap: 8px;
@@ -453,12 +486,8 @@
 		display: flex;
 		align-items: flex-start;
 		gap: 8px;
-		width: 100%;
-		padding: 5px 12px;
-		border: none;
-		background: none;
+		padding: 3px 6px 3px 12px;
 		color: var(--text);
-		text-align: left;
 		font-size: var(--fs-sm);
 	}
 
@@ -466,9 +495,19 @@
 		background: var(--surface-2);
 	}
 
-	.diag-item :global(svg) {
+	.diag-item > :global(svg) {
 		flex: none;
-		margin-top: 2px;
+		margin-top: 4px;
+	}
+
+	.diag-item :global(.diag-copy) {
+		flex: none;
+		opacity: 0;
+	}
+
+	.diag-item:hover :global(.diag-copy),
+	.diag-item :global(.diag-copy:focus-visible) {
+		opacity: 1;
 	}
 
 	.diag-item :global(.ic-error) {
@@ -482,13 +521,25 @@
 	.diag-msg {
 		flex: 1;
 		min-width: 0;
+		padding-top: 2px;
 		word-break: break-word;
+		user-select: text;
+		cursor: text;
 	}
 
 	.diag-loc {
 		flex: none;
+		padding: 2px 4px;
+		border: none;
+		border-radius: var(--radius-sm);
+		background: none;
 		color: var(--text-subtle);
 		font-family: var(--font-mono);
 		font-size: var(--fs-xs);
+	}
+
+	.diag-loc:hover {
+		color: var(--accent);
+		text-decoration: underline;
 	}
 </style>

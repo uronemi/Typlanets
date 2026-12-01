@@ -106,7 +106,7 @@
 		const ok = await dialogs.confirm({
 			title: 'GitHub 連携を解除しますか？',
 			message:
-				'Typlanets に対する GitHub の認可を取り消し、すべての端末からログアウトします。プロジェクトと公開中のリンクは残ります。',
+				'GitHub の認可を取り消し、すべての端末でログアウトします。プロジェクトと公開中のリンクは残ります。',
 			confirmLabel: '連携を解除',
 			danger: true
 		});
@@ -157,7 +157,7 @@
 	async function createTemplate() {
 		const raw = await dialogs.prompt({
 			title: '共通テンプレートを作成',
-			message: 'すべてのプロジェクトから #import "template.typ": * のように読み込めます。',
+			message: '全プロジェクトから #import で読み込めます。',
 			label: 'ファイル名',
 			defaultValue: 'template.typ',
 			selectRange: [0, 8],
@@ -166,7 +166,7 @@
 		});
 		if (raw === null) return;
 		const path = normalizeProjectPath(raw)!;
-		const content = '// すべてのプロジェクトで読み込めます（GitHub には Push されません）\n';
+		const content = '';
 		await saveGlobalPreloadFile({ path, kind: 'text', content, updatedAt: Date.now() });
 		await refreshGlobal();
 		editing = { path, content };
@@ -196,7 +196,7 @@
 	async function removeTemplate(path: string) {
 		const ok = await dialogs.confirm({
 			title: `「${path}」を削除しますか？`,
-			message: 'このファイルを読み込んでいるプロジェクトはコンパイルエラーになります。',
+			message: '読み込んでいるプロジェクトはコンパイルできなくなります。',
 			confirmLabel: '削除',
 			danger: true
 		});
@@ -247,7 +247,7 @@
 	async function unpublish(item: PublishedArtifactSummary) {
 		const ok = await dialogs.confirm({
 			title: `「${item.title}」の公開を停止しますか？`,
-			message: 'リンクを知っている人も閲覧できなくなり、公開用のデータはサーバーから削除されます。',
+			message: 'リンクは閲覧できなくなり、データはサーバーから削除されます。',
 			confirmLabel: '公開を停止',
 			danger: true
 		});
@@ -306,15 +306,14 @@
 				<div class="danger-zone">
 					<div>
 						<p class="dz-title">GitHub 連携を解除</p>
-						<p class="muted">GitHub 側の認可も取り消し、すべての端末からログアウトします。</p>
+						<p class="muted">GitHub の認可を取り消し、すべての端末でログアウトします。</p>
 					</div>
 					<Button variant="danger-ghost" icon={Unlink} onclick={disconnect} disabled={accountBusy}>連携を解除</Button>
 				</div>
 			{:else}
 				<div class="signin">
 					<p class="muted">
-						サインインしなくても、プロジェクトの作成・編集・PDF 書き出しはこのブラウザ内で使えます。
-						GitHub でサインインすると、リポジトリへの Push、共有リンクの発行、フォントの同期が使えるようになります。
+						編集と PDF 書き出しはサインインなしで使えます。サインインすると GitHub への Push、リンク共有、フォントの同期が使えます。
 					</p>
 					<Button variant="primary" icon={Github} href={session.loginUrl('/settings')}>GitHub でサインイン</Button>
 				</div>
@@ -348,8 +347,7 @@
 				<div>
 					<h2>共通テンプレート</h2>
 					<p class="muted">
-						すべてのプロジェクトのコンパイル時に読み込まれるファイルです（例: <code>#import "template.typ": *</code>）。
-						このブラウザにのみ保存され、GitHub には Push されません。
+						全プロジェクトから <code>#import "template.typ": *</code> のように読み込めます。このブラウザにだけ保存されます。
 					</p>
 				</div>
 				<div class="actions">
@@ -394,7 +392,7 @@
 									{a.title}<ExternalLink size={12} aria-hidden={true} />
 								</a>
 								<p class="subtle">
-									{a.mode === 'slide' ? 'スライド' : '文書'} · {a.pageCount} ページ · 更新 {formatDate(a.updatedAt)}
+									{a.mode === 'slide' ? 'スライド' : 'ドキュメント'} · {a.pageCount} ページ · 更新 {formatDate(a.updatedAt)}
 									{#if a.expiresAt}· {isExpired(a.expiresAt) ? '期限切れ' : `${formatDate(a.expiresAt)} まで`}{/if}
 								</p>
 							</div>
@@ -425,11 +423,11 @@
 						disabled={savingAutoPush}
 						onchange={setDefaultAutoPush}
 					/>
-					<span>エディタを閉じるときに、紐づけたリポジトリへ自動で Push する（既定値）</span>
+					<span>エディタを閉じたときに自動で Push する</span>
 				</label>
-				<p class="field-hint">プロジェクトごとの GitHub 設定で上書きできます。</p>
+				<p class="field-hint">プロジェクトごとに変更できます。</p>
 			{:else}
-				<p class="empty">サインインすると、プロジェクトを GitHub リポジトリに紐づけて Push できます。</p>
+				<p class="empty">サインインすると使えます。</p>
 			{/if}
 		</section>
 	</div>

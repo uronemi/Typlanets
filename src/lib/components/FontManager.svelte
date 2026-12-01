@@ -1,19 +1,17 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { Copy, Check, Plus, Trash2, Upload, Download } from '@lucide/svelte';
+	import { Copy, Check, Trash2, Upload } from '@lucide/svelte';
 	import Button from '#lib/ui/Button.svelte';
 	import IconButton from '#lib/ui/IconButton.svelte';
 	import Badge from '#lib/ui/Badge.svelte';
 	import Spinner from '#lib/ui/Spinner.svelte';
 	import { toast } from '#lib/ui/toast.svelte.ts';
 	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
-	import { BUILTIN_FONTS, DISTRIBUTED_FONTS, type DistributedFontEntry } from '#lib/fontCatalog.ts';
+	import { BUILTIN_FONTS, DISTRIBUTED_FONTS } from '#lib/fontCatalog.ts';
 	import {
 		addUserFont,
 		deleteUserFont,
-		installDistributedFont,
 		syncResidentFontsWithCloud,
-		uninstallDistributedFont,
 		type UserFont
 	} from '#lib/userFonts.ts';
 	import { preferences } from '#lib/client/preferences.svelte.ts';
@@ -30,18 +28,11 @@
 
 	let userFonts = $state<UserFont[]>([]);
 	let loading = $state(true);
-	let installingId = $state<string | null>(null);
 	let uploading = $state(false);
 	let copied = $state('');
 	let savingDefault = $state(false);
 	let customFamily = $state('');
 	let fileInput = $state<HTMLInputElement>();
-
-	const installedCatalog = $derived.by(() => {
-		const ids = new Set<string>();
-		for (const f of userFonts) if (f.source === 'catalog' && f.catalogId) ids.add(f.catalogId);
-		return ids;
-	});
 
 	const uploadedFonts = $derived(userFonts.filter((f) => f.source !== 'catalog'));
 
@@ -49,18 +40,19 @@
 		key: string;
 		label: string;
 		family: string;
-		kind: '標準' | '追加' | 'アップロード';
+		kind: '標準' | 'アップロード';
+		note?: string;
 		remove?: () => Promise<void>;
 	}
 
 	const available = $derived<AvailableFont[]>([
 		...BUILTIN_FONTS.map((b) => ({ key: `b:${b.id}`, label: b.label, family: b.family, kind: '標準' as const })),
-		...DISTRIBUTED_FONTS.filter((d) => installedCatalog.has(d.id)).map((d) => ({
+		...DISTRIBUTED_FONTS.map((d) => ({
 			key: `c:${d.id}`,
 			label: d.label,
 			family: d.family,
-			kind: '追加' as const,
-			remove: () => removeCatalog(d)
+			kind: '標準' as const,
+			note: `使うと自動で読み込み（${d.approxSizeLabel.replace(/^約 /, '').replace(/ \(.*\)$/, '')}）`
 		})),
 		...uploadedFonts.map((f) => ({
 			key: `u:${f.id}`,
@@ -102,37 +94,6 @@
 			}, 1500);
 		} catch {
 			toast.error('コピーできませんでした。');
-		}
-	}
-
-	async function install(entry: DistributedFontEntry) {
-		installingId = entry.id;
-		try {
-			await installDistributedFont(entry);
-			await refresh();
-			onFontsChanged?.();
-			toast.success(`「${entry.label}」を追加しました。#set text(font: "${entry.family}") で使えます。`);
-		} catch (err) {
-			toast.error(err instanceof Error ? err.message : 'フォントの取得に失敗しました。');
-		} finally {
-			installingId = null;
-		}
-	}
-
-	async function removeCatalog(entry: DistributedFontEntry) {
-		const ok = await dialogs.confirm({
-			title: `「${entry.label}」を削除しますか？`,
-			message: 'このフォントを使っている文書は、別のフォントで表示されるようになります。',
-			confirmLabel: '削除',
-			danger: true
-		});
-		if (!ok) return;
-		try {
-			await uninstallDistributedFont(entry.id);
-			await refresh();
-			onFontsChanged?.();
-		} catch (err) {
-			toast.error(`削除に失敗しました: ${String(err)}`);
 		}
 	}
 
@@ -224,14 +185,14 @@
 			{/if}
 		</div>
 		{#if !session.state.authenticated}
-			<p class="field-hint">サインインしていないため、この設定はこのブラウザにのみ保存されます。</p>
+			<p class="field-hint">未サインインのため、このブラウザにだけ保存されます。</p>
 		{/if}
 	</section>
 
 	<section class="block">
 		<header>
 			<h3>使えるフォント</h3>
-			<p class="field-hint">名前をクリックすると、Typst で指定するフォント名をコピーします。</p>
+			<p class="field-hint">名前をクリックでフォント名をコピー</p>
 		</header>
 		{#if loading}
 			<div class="state"><Spinner /> 読み込み中…</div>
@@ -242,6 +203,7 @@
 						<button type="button" class="font-name" onclick={() => copy(f.family)} title="フォント名をコピー">
 							<span class="label">{f.label}</span>
 							<code>{f.family}</code>
+							{#if f.note}<span class="note">{f.note}</span>{/if}
 							{#if copied === f.family}<Check size={13} aria-label="コピーしました" />{:else}<Copy size={13} aria-hidden={true} />{/if}
 						</button>
 						<Badge tone={f.kind === '標準' ? 'neutral' : 'accent'}>{f.kind}</Badge>
@@ -265,41 +227,6 @@
 				<span class="field-hint">このブラウザに保存されます。</span>
 			{/if}
 		</div>
-	</section>
-
-	<section class="block">
-		<header>
-			<h3>追加できるフォント</h3>
-			<p class="field-hint">SIL Open Font License のフォントを配布元から取得して追加します。</p>
-		</header>
-		<ul class="catalog">
-			{#each DISTRIBUTED_FONTS as entry (entry.id)}
-				{@const installed = installedCatalog.has(entry.id)}
-				<li>
-					<div class="cat-main">
-						<div class="cat-title">
-							<span class="label">{entry.label}</span>
-							<code>{entry.family}</code>
-						</div>
-						<p class="cat-desc">{entry.description}</p>
-					</div>
-					<span class="cat-size">{entry.approxSizeLabel}</span>
-					{#if installed}
-						<Badge tone="success">追加済み</Badge>
-					{:else}
-						<Button
-							size="sm"
-							icon={installingId === entry.id ? undefined : Download}
-							loading={installingId === entry.id}
-							disabled={Boolean(installingId)}
-							onclick={() => install(entry)}
-						>
-							追加
-						</Button>
-					{/if}
-				</li>
-			{/each}
-		</ul>
 	</section>
 
 	<details class="licenses">
@@ -363,8 +290,7 @@
 		gap: 6px;
 	}
 
-	.list,
-	.catalog {
+	.list {
 		margin: 0;
 		padding: 0;
 		list-style: none;
@@ -372,8 +298,7 @@
 		border-radius: var(--radius);
 	}
 
-	.list li,
-	.catalog li {
+	.list li {
 		display: flex;
 		align-items: center;
 		gap: 10px;
@@ -381,8 +306,7 @@
 		border-bottom: 1px solid var(--border);
 	}
 
-	.list li:last-child,
-	.catalog li:last-child {
+	.list li:last-child {
 		border-bottom: none;
 	}
 
@@ -422,6 +346,12 @@
 		white-space: nowrap;
 	}
 
+	.note {
+		color: var(--text-subtle);
+		font-size: var(--fs-xs);
+		white-space: nowrap;
+	}
+
 	.icon-spacer {
 		width: var(--control-h-sm);
 		flex: none;
@@ -432,37 +362,6 @@
 		align-items: center;
 		flex-wrap: wrap;
 		gap: 10px;
-	}
-
-	.catalog li {
-		padding: 10px 12px;
-	}
-
-	.cat-main {
-		flex: 1;
-		min-width: 0;
-	}
-
-	.cat-title {
-		display: flex;
-		align-items: baseline;
-		gap: 8px;
-		flex-wrap: wrap;
-	}
-
-	.cat-desc {
-		margin-top: 2px;
-		color: var(--text-muted);
-		font-size: var(--fs-sm);
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	.cat-size {
-		flex: none;
-		color: var(--text-subtle);
-		font-size: var(--fs-sm);
 	}
 
 	.state {

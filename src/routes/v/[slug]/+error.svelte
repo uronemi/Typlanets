@@ -12,7 +12,7 @@
 	);
 	const detail = $derived(
 		page.status === 404 || page.status === 410
-			? '公開が停止されたか、URL が間違っている可能性があります。共有した人に確認してください。'
+			? '公開が停止されたか、URL が間違っています。'
 			: (page.error?.message ?? '')
 	);
 </script>

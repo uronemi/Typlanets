@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, tick } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { Code, Copy, Download, Ellipsis, Eye, FileUp, LayoutList, House } from '@lucide/svelte';
 	import Editor from '#lib/Editor.svelte';
@@ -10,7 +10,6 @@
 	import Spinner from '#lib/ui/Spinner.svelte';
 	import { toast } from '#lib/ui/toast.svelte.ts';
 	import { compilePdf, compilePreview, compileSvg, resetTypst, type Diagnostic } from '#lib/compiler.ts';
-	import { extractSlidePages } from '#lib/slideParser.ts';
 	import { session as auth } from '#lib/client/session.svelte.ts';
 	import { ProjectSession } from '#lib/editor/projectSession.svelte.ts';
 	import { GitHubSync } from '#lib/editor/githubSync.svelte.ts';
@@ -49,7 +48,12 @@
 	let diagnostics = $state<Diagnostic[]>([]);
 	let compiling = $state(false);
 	let fontVersion = $state(0);
+	// 別タブで共通テンプレートが編集された場合に備え、タブに戻ったら再コンパイルする
+	let refreshVersion = $state(0);
+	// プレビューに表示しているページ（0 始まり）。カードとは 1 対 1 とは限らない
 	let slideIndex = $state(0);
+	// 各スライドカードの開始ページ（0 始まり）。表紙やはみ出しでページがずれても対応がとれる
+	let slideStarts = $state<number[]>([]);
 
 	let exportingPdf = $state(false);
 	let publishOpen = $state(false);
@@ -62,11 +66,25 @@
 	const p = $derived(project.project);
 	const activeFile = $derived(project.activeFile);
 	const isText = $derived(activeFile?.kind === 'text');
-	const showCards = $derived(project.mode === 'slide' && isText && project.slideView === 'cards');
+	// カード表示はスライドの本体（エントリファイル）だけ。テンプレートなどは通常のコードとして編集する
+	const isEntry = $derived(project.active.scope === 'files' && project.active.path === project.entryFile);
+	const showCards = $derived(project.mode === 'slide' && isText && isEntry && project.slideView === 'cards');
 	const editorDiagnostics = $derived(
 		diagnostics.filter((d) => (d.path ? d.path === project.active.path : project.active.path === project.entryFile))
 	);
-	const slidePages = $derived(project.mode === 'slide' && svg ? extractSlidePages(svg) : []);
+	const slidePages = $derived(project.mode === 'slide' && svg ? splitPages(svg) : []);
+	// 各カードが何ページ分になっているか（はみ出して自動で増えたページを含む）
+	const slidePageSpans = $derived(
+		slideStarts.map((start, i) => (i + 1 < slideStarts.length ? slideStarts[i + 1] : slidePages.length) - start)
+	);
+
+	function splitPages(raw: string): string[] {
+		try {
+			return extractPagesFromTypstSvg(raw);
+		} catch {
+			return [];
+		}
+	}
 
 	/* ---------------- 読み込み ---------------- */
 
@@ -98,6 +116,7 @@
 		};
 		const onVisibility = () => {
 			if (document.visibilityState === 'hidden') project.flush();
+			else refreshVersion += 1;
 		};
 		window.addEventListener('beforeunload', onBeforeUnload);
 		document.addEventListener('visibilitychange', onVisibility);
@@ -120,6 +139,7 @@
 		if (!project.project) return;
 		const input = project.compileInput(); // 依存: project / source / mode / aspect
 		void fontVersion;
+		void refreshVersion;
 		compiling = true;
 		const timer = setTimeout(async () => {
 			const result = await compilePreview(input);
@@ -128,6 +148,7 @@
 			diagnostics = result.diagnostics;
 			if (result.ok) {
 				svg = result.svg;
+				slideStarts = result.slideStarts ?? [];
 				error = '';
 			} else {
 				error = result.error;
@@ -136,18 +157,41 @@
 		return () => clearTimeout(timer);
 	});
 
-	// カードを選んだら、そのスライドをプレビューに表示する
+	/** カード番号 → 開始ページ */
+	function startPageOf(cardIdx: number): number {
+		return slideStarts[cardIdx] ?? cardIdx;
+	}
+
+	/** ページ → そのページを含むカード番号（最初のカードより前のページなら -1） */
+	function cardOfPage(page: number): number {
+		if (slideStarts.length === 0) return page;
+		let found = -1;
+		slideStarts.forEach((start, i) => {
+			if (start <= page) found = i;
+		});
+		return found;
+	}
+
+	// カードを選んだら、そのスライドの先頭ページをプレビューに表示する。
+	// すでにそのカードのページ（はみ出した続きのページを含む）を表示中なら動かさない。
 	$effect(() => {
 		const id = project.selectedCardId;
-		if (!id) return;
+		void slideStarts;
+		if (!id || !showCards) return;
 		const idx = project.slideIndexOf(id);
-		if (idx >= 0) slideIndex = idx;
+		if (idx < 0) return;
+		untrack(() => {
+			const current = cardOfPage(slideIndex);
+			if (current === idx || (idx === 0 && current === -1)) return;
+			slideIndex = startPageOf(idx);
+		});
 	});
 
-	function changeSlideIndex(idx: number) {
-		slideIndex = Math.max(0, idx);
+	function changeSlideIndex(page: number) {
+		slideIndex = Math.max(0, page);
 		if (showCards) {
-			const card = project.deck.cards.filter((c) => c.kind === 'slide')[slideIndex];
+			const idx = cardOfPage(slideIndex);
+			const card = project.deck.cards.filter((c) => c.kind === 'slide')[Math.max(0, idx)];
 			if (card) project.selectedCardId = card.id;
 		}
 	}
@@ -184,7 +228,7 @@
 		await project.flush();
 		const result = await compileSvg(project.compileInput());
 		if (!result.ok) {
-			throw new Error('コンパイルエラーがあるため公開できません。エラーを解消してから再度お試しください。');
+			throw new Error('コンパイルエラーを直してから公開してください。');
 		}
 		return extractPagesFromTypstSvg(result.svg);
 	}
@@ -417,7 +461,7 @@
 							{#if i > 0}<span class="sep">/</span>{/if}<span class:last={i === project.active.path.split('/').length - 1}>{seg}</span>
 						{/each}
 					</span>
-					{#if project.mode === 'slide' && isText}
+					{#if project.mode === 'slide' && isText && isEntry}
 						<SegmentedControl
 							label="スライドの編集方法"
 							size="sm"
@@ -451,7 +495,7 @@
 							{#if isImagePath(activeFile.path)}
 								{@const snippet = `#image("${activeFile.path}")`}
 								<div class="snippet">
-									<span class="field-label">文書に挿入するには</span>
+									<span class="field-label">ドキュメントに挿入するには</span>
 									<div class="snippet-row">
 										<code>{snippet}</code>
 										<Button size="sm" icon={Copy} onclick={() => copySnippet(snippet)}>コピー</Button>
@@ -460,7 +504,7 @@
 							{/if}
 						</div>
 					{:else if showCards}
-						<SlideCardList session={project} />
+						<SlideCardList session={project} pageSpans={slidePageSpans} />
 					{:else if activeFile}
 						<Editor
 							bind:this={codeEditor}

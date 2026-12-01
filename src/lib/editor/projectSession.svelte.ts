@@ -103,7 +103,8 @@ export class ProjectSession {
 			files: this.withSource('files'),
 			preloadFiles: this.withSource('preload'),
 			entryFile: this.entryFile,
-			pagePreset: slidePagePreset(this.mode, this.slideAspect)
+			pagePreset: slidePagePreset(this.mode, this.slideAspect),
+			trackSlides: this.mode === 'slide'
 		};
 	}
 

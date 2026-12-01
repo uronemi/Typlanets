@@ -96,9 +96,6 @@ export async function syncResidentFontsWithCloud(): Promise<UserFont[]> {
 	}
 
 	const serverFonts = serverData.fonts;
-	const activeCatalogIds = new Set(
-		serverFonts.filter((f) => f.sourceType === 'catalog' && f.catalogId).map((f) => f.catalogId!)
-	);
 	const activeUploadIds = new Set(
 		serverFonts.filter((f) => f.sourceType === 'upload').map((f) => f.id)
 	);
@@ -109,9 +106,6 @@ export async function syncResidentFontsWithCloud(): Promise<UserFont[]> {
 		const tx = db.transaction(STORE_NAME, 'readwrite');
 		const store = tx.objectStore(STORE_NAME);
 		for (const item of localItems) {
-			if (item.source === 'catalog' && item.catalogId && !activeCatalogIds.has(item.catalogId)) {
-				store.delete(item.id);
-			}
 			if (item.source === 'local' && item.cloudId && !activeUploadIds.has(item.cloudId)) {
 				store.delete(item.id);
 			}
@@ -121,24 +115,9 @@ export async function syncResidentFontsWithCloud(): Promise<UserFont[]> {
 	});
 
 	const afterCleanup = await listUserFonts();
-	const cachedCatalogIds = new Set(
-		afterCleanup.filter((f) => f.source === 'catalog' && f.catalogId).map((f) => f.catalogId!)
-	);
 	const cachedUploadIds = new Set(
 		afterCleanup.filter((f) => f.source === 'local' && f.cloudId).map((f) => f.cloudId!)
 	);
-
-	// 未キャッシュのカタログ常駐フォントを R2 から取得
-	for (const sf of serverFonts) {
-		if (sf.sourceType === 'catalog' && sf.catalogId && !cachedCatalogIds.has(sf.catalogId)) {
-			const entry = DISTRIBUTED_FONTS.find((d) => d.id === sf.catalogId);
-			if (entry) {
-				try {
-					await installDistributedFont(entry, { skipCloudSync: true });
-				} catch {}
-			}
-		}
-	}
 
 	// 未キャッシュの自前アップロード常駐フォントを R2 から取得
 	for (const sf of serverFonts) {
@@ -222,10 +201,7 @@ export async function addUserFont(file: File, category: FontCategory): Promise<U
 	return item;
 }
 
-export async function installDistributedFont(
-	entry: DistributedFontEntry,
-	options?: { skipCloudSync?: boolean }
-): Promise<UserFont[]> {
+async function installDistributedFont(entry: DistributedFontEntry): Promise<UserFont[]> {
 	const fetchedItems: UserFont[] = [];
 	const baseTime = Date.now();
 
@@ -279,50 +255,7 @@ export async function installDistributedFont(
 		tx.onerror = () => reject(tx.error);
 	});
 
-	if (!options?.skipCloudSync) {
-		await fetch('/api/fonts/resident/catalog', {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ catalogId: entry.id })
-		}).catch(() => {});
-	}
-
 	return fetchedItems;
-}
-
-export async function uninstallDistributedFont(catalogId: string): Promise<void> {
-	const db = await openDb();
-	await new Promise<void>((resolve, reject) => {
-		const tx = db.transaction(STORE_NAME, 'readwrite');
-		const store = tx.objectStore(STORE_NAME);
-		const getAllReq = store.getAll();
-		getAllReq.onsuccess = () => {
-			const existing = getAllReq.result as UserFont[];
-			for (const item of existing) {
-				if (item.source === 'catalog' && item.catalogId === catalogId) {
-					store.delete(item.id);
-				}
-			}
-		};
-		tx.oncomplete = () => resolve();
-		tx.onerror = () => reject(tx.error);
-	});
-
-	// クラウド側からも常駐解除
-	try {
-		const res = await fetch('/api/fonts/resident');
-		if (res.ok) {
-			const data = (await res.json()) as { fonts?: ServerResidentFont[] };
-			const target = data.fonts?.find(
-				(f) => f.sourceType === 'catalog' && f.catalogId === catalogId
-			);
-			if (target) {
-				await fetch(`/api/fonts/resident/${encodeURIComponent(target.id)}`, {
-					method: 'DELETE'
-				});
-			}
-		}
-	} catch {}
 }
 
 export async function updateUserFont(
@@ -375,4 +308,39 @@ export async function getUserFontBytes(): Promise<Uint8Array[]> {
 		}
 	}
 	return result;
+}
+/* ------------------------------------------------------------------ */
+/* 配布フォント（OFL）の自動取得                                       */
+/* ------------------------------------------------------------------ */
+
+let cachedCatalogIds: Set<string> | null = null;
+const failedCatalogIds = new Set<string>();
+
+/**
+ * ソースに名前が出てくる配布フォントのうち、まだ手元にないものを取得して IndexedDB に保存する。
+ * 新しく取得したフォントがあれば true を返す（呼び出し側で typst を作り直す）。
+ * 取得に失敗したフォントは、このページを開いている間は再試行しない。
+ */
+export async function ensureCatalogFontsFor(texts: string[]): Promise<boolean> {
+	const haystack = texts.join('\n').toLowerCase();
+	const wanted = DISTRIBUTED_FONTS.filter(
+		(e) => !failedCatalogIds.has(e.id) && haystack.includes(e.family.toLowerCase())
+	);
+	if (wanted.length === 0) return false;
+
+	cachedCatalogIds ??= new Set(
+		(await listUserFonts()).filter((f) => f.source === 'catalog' && f.catalogId).map((f) => f.catalogId!)
+	);
+	let added = false;
+	for (const entry of wanted) {
+		if (cachedCatalogIds.has(entry.id)) continue;
+		try {
+			await installDistributedFont(entry);
+			cachedCatalogIds.add(entry.id);
+			added = true;
+		} catch {
+			failedCatalogIds.add(entry.id);
+		}
+	}
+	return added;
 }

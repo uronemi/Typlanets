@@ -59,7 +59,7 @@
 			<Github size={20} aria-hidden={true} />
 			<div>
 				<p class="title">GitHub と同期</p>
-				<p class="muted">サインインすると、このプロジェクトを GitHub リポジトリへ Push できます。</p>
+				<p class="muted">サインインすると GitHub に Push できます。</p>
 			</div>
 		</div>
 		<Button variant="primary" block icon={Github} href={session.loginUrl()}>GitHub でサインイン</Button>
@@ -68,7 +68,7 @@
 			<Github size={20} aria-hidden={true} />
 			<div>
 				<p class="title">リポジトリに紐づけられていません</p>
-				<p class="muted">紐づけると、編集内容をコミットとして GitHub に保存できます。</p>
+				<p class="muted">リポジトリを紐づけると Push できます。</p>
 			</div>
 		</div>
 		<Button variant="primary" block onclick={onOpenLinkSettings}>リポジトリに紐づける</Button>

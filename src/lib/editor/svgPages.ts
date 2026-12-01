@@ -113,6 +113,9 @@ export function extractPagesFromTypstSvg(rawSvg: string): string[] {
     pageSvg.setAttribute('viewBox', `${offset.x} ${offset.y} ${width} ${height}`);
     pageSvg.setAttribute('width', String(width));
     pageSvg.setAttribute('height', String(height));
+    // root に残る文書全体の寸法は、1 ページ分の SVG では誤解のもとになるので消す
+    pageSvg.removeAttribute('data-width');
+    pageSvg.removeAttribute('data-height');
 
     // 対象ページの直前に白背景 <rect> を挿入
     const ownerDoc = pageSvg.ownerDocument ?? document;
@@ -126,4 +129,39 @@ export function extractPagesFromTypstSvg(rawSvg: string): string[] {
 
     return sanitizeAndSerializeSvg(pageSvg);
   });
+}
+
+/**
+ * DOM に挿入済みの typst.ts SVG（全ページ入り）を、PDF ビューアのような見た目に整える。
+ * 各ページに白い背景を敷き、ページ間に隙間を空ける。複製を作らないので軽い。
+ * typst.ts の出力はページ背景が透明なので、ダークモードでも白い紙に見えるよう必ず背景を入れる。
+ */
+export function paginateInPlace(svg: SVGSVGElement, gap = 12): void {
+  const pages = Array.from(svg.querySelectorAll<SVGGElement>('g.typst-page'));
+  if (pages.length === 0) return;
+
+  const doc = svg.ownerDocument;
+  let y = 0;
+  let maxWidth = 0;
+  for (const page of pages) {
+    const width = Number(page.getAttribute('data-page-width')) || 0;
+    const height = Number(page.getAttribute('data-page-height')) || 0;
+    if (!width || !height) return; // 想定外の形式はそのまま表示する
+
+    const { x } = parseTranslateOffset(page.getAttribute('transform'));
+    page.setAttribute('transform', `translate(${x}, ${y})`);
+
+    const bg = doc.createElementNS(SVG_NS, 'rect');
+    bg.setAttribute('width', String(width));
+    bg.setAttribute('height', String(height));
+    bg.setAttribute('fill', '#ffffff');
+    page.insertBefore(bg, page.firstChild);
+
+    maxWidth = Math.max(maxWidth, x + width);
+    y += height + gap;
+  }
+  const totalHeight = y - gap;
+  svg.setAttribute('viewBox', `0 0 ${maxWidth} ${totalHeight}`);
+  svg.setAttribute('width', String(maxWidth));
+  svg.setAttribute('height', String(totalHeight));
 }

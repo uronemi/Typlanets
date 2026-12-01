@@ -174,7 +174,7 @@
 		input.value = '';
 		if (!file) return;
 		const path = normalizeProjectPath(file.name) ?? 'main.typ';
-		const created = await projectRepo.createProject(file.name.replace(/\.typ$/i, '') || '読み込んだ文書', [
+		const created = await projectRepo.createProject(file.name.replace(/\.typ$/i, '') || '読み込んだドキュメント', [
 			{ path, kind: 'text', content: await file.text(), updatedAt: Date.now() }
 		]);
 		requestPersistence();
@@ -258,7 +258,7 @@
 	async function remove(p: ProjectSummary) {
 		const ok = await dialogs.confirm({
 			title: `「${p.name}」を削除しますか？`,
-			message: 'このブラウザからプロジェクトが削除されます。この操作は取り消せません。\nGitHub リポジトリや公開中のリンクは削除されません。',
+			message: '取り消せません。GitHub リポジトリと公開中のリンクは残ります。',
 			confirmLabel: '削除',
 			danger: true
 		});
@@ -341,8 +341,7 @@
 			<div class="intro-text">
 				<h2>ブラウザだけで Typst を書く</h2>
 				<p>
-					プロジェクトはこのブラウザ内に保存され、コンパイルもすべて手元で行われます。
-					サインインすると、GitHub への Push と閲覧用リンクの共有が使えるようになります。
+					プロジェクトはこのブラウザに保存されます。サインインすると GitHub への Push とリンク共有が使えます。
 				</p>
 			</div>
 			<div class="intro-actions">
@@ -377,7 +376,7 @@
 				</svg>
 			</div>
 			<h2>最初のプロジェクトを作りましょう</h2>
-			<p class="muted">文書でもスライドでも、テンプレートからすぐに書き始められます。</p>
+			<p class="muted">ドキュメントでもスライドでも、テンプレートからすぐに書き始められます。</p>
 			<div class="empty-actions">
 				<Button variant="primary" icon={Plus} onclick={openCreate}>新規プロジェクト</Button>
 				<Button icon={FileUp} onclick={() => fileInput?.click()}>.typ ファイルを開く</Button>
@@ -408,12 +407,12 @@
 					<li class="row">
 						<a class="row-link" href="/editor/{p.id}">
 							<span class="type-icon" class:slide={p.mode === 'slide'}>
-								{#if p.mode === 'slide'}<Presentation size={16} aria-label="スライド" />{:else}<FileText size={16} aria-label="文書" />{/if}
+								{#if p.mode === 'slide'}<Presentation size={16} aria-label="スライド" />{:else}<FileText size={16} aria-label="ドキュメント" />{/if}
 							</span>
 							<span class="row-main">
 								<span class="row-name">{p.name}</span>
 								<span class="row-meta">
-									{p.mode === 'slide' ? 'スライド' : '文書'} · {p.fileCount} ファイル
+									{p.mode === 'slide' ? 'スライド' : 'ドキュメント'} · {p.fileCount} ファイル
 									{#if link}
 										<span class="repo" title="{link.owner}/{link.repoName} ({link.branch})">
 											<Github size={11} aria-hidden={true} />{link.repoName}
@@ -450,8 +449,7 @@
 
 		{#if !session.state.authenticated && session.loaded}
 			<p class="footnote">
-				プロジェクトはこのブラウザにのみ保存されています。ブラウザのデータを消去すると失われるため、大切なものは
-				ダウンロードするか、サインインして GitHub に Push してください。
+				ブラウザのデータを消去するとプロジェクトも消えます。大切なものは GitHub に Push しておいてください。
 			</p>
 		{/if}
 	{/if}
@@ -471,12 +469,12 @@
 				value={createMode}
 				onChange={(v) => (createMode = v)}
 				options={[
-					{ value: 'pdf', label: '文書', icon: FileText },
+					{ value: 'pdf', label: 'ドキュメント', icon: FileText },
 					{ value: 'slide', label: 'スライド', icon: Presentation }
 				]}
 			/>
 			<span class="field-hint">
-				{createMode === 'slide' ? '#pagebreak() で区切ったスライドをカード形式で編集できます。' : 'レポートや論文などの文書です。'}
+				{createMode === 'slide' ? '#pagebreak() で区切ったスライドをカード形式で編集できます。' : 'レポートや論文などのドキュメントです。'}
 				あとから切り替えることもできます。
 			</span>
 		</div>
@@ -490,7 +488,7 @@
 <Modal
 	open={importOpen}
 	title="GitHub リポジトリから読み込む"
-	description="公開リポジトリの URL、または owner/repo を入力してください。"
+	description="公開リポジトリの URL または owner/repo"
 	dismissible={!importing}
 	onClose={() => (importOpen = false)}
 >

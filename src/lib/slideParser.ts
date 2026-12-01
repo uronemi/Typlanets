@@ -437,182 +437,105 @@ export function getCardTitle(card: SlideCard, index: number): string {
   return `スライド ${index + 1}`;
 }
 
-function parseSvgLength(raw: string | null): number {
-  if (!raw) return NaN;
-  const n = parseFloat(raw);
-  return Number.isFinite(n) && n > 0 ? n : NaN;
-}
+/* ------------------------------------------------------------------ */
+/* カード ↔ ページの対応づけ                                            */
+/* ------------------------------------------------------------------ */
 
-function parseTranslateAttr(el: Element): { x: number; y: number } {
-  const tr = el.getAttribute('transform') || '';
-  const m = tr.match(/translate\(\s*([-\d.]+)(?:[\s,]+([-\d.]+))?\s*\)/);
-  return {
-    x: m && Number.isFinite(Number(m[1])) ? Number(m[1]) : 0,
-    y: m && Number.isFinite(Number(m[2])) ? Number(m[2]) : 0
-  };
-}
+/** カードの開始ページを調べるための目印に付けるラベル */
+export const SLIDE_MARKER_LABEL = '__typlanets_card';
 
-/**
- * 要素自身および祖先 `<g>` の `transform="translate(x, y)"` を合算する。
- */
-function getCumulativeTranslate(el: Element, stopAt: Element): { x: number; y: number } {
-  let x = 0;
-  let y = 0;
-  let cur: Element | null = el;
-  while (cur && cur !== stopAt) {
-    const t = parseTranslateAttr(cur);
-    x += t.x;
-    y += t.y;
-    cur = cur.parentElement;
-  }
-  return { x, y };
+/** 挿入した目印の位置（1 始まりの行・列）と長さ。診断の列番号の補正に使う */
+export type MarkerInsert = { line: number; col: number; length: number };
+
+function markerFor(index: number): string {
+	return `#context [#metadata((${index}, here().page()))<${SLIDE_MARKER_LABEL}>]`;
 }
 
 /**
- * SVG 内の各ページに対応する `<g>` 要素の配列を汎用的に検出する。
- * ラッパー `<g>` が複数階層ネストしている場合も深掘りして探索する。
+ * スライドの各カードの先頭に、開始ページを記録する目印（見えない metadata）を差し込む。
+ * 目印は既存の行の中に入れ、改行は増やさない（行番号はずれない）。
+ * - pagebreak 方言: 区切りの `#pagebreak()` の直後。先頭カードは区切りの空行、なければ前の行末
+ * - slide-call 方言: `#slide(...)[` の本文の先頭
+ * 安全に置ける場所がないカードには目印を入れない（呼び出し側で補う）。
  */
-function findSvgPageGroups(root: Element): Element[] {
-  const byDataAttr = Array.from(root.querySelectorAll('g[data-page-width]'));
-  if (byDataAttr.length > 1) return byDataAttr;
+export function insertSlideMarkers(source: string): { source: string; inserts: MarkerInsert[] } {
+	const deck = parseSlides(source);
+	const points: { offset: number; text: string }[] = [];
+	let offset = 0;
+	let slideIndex = 0;
 
-  const byClass = Array.from(root.querySelectorAll('g.typst-page'));
-  if (byClass.length > 1) return byClass;
+	for (const card of deck.cards) {
+		const delimStart = offset;
+		const contentStart = offset + card.leadingDelimiter.length;
+		offset = contentStart + card.content.length;
+		if (card.kind !== 'slide') continue;
+		const text = markerFor(slideIndex);
+		slideIndex += 1;
 
-  const byPageAttr = Array.from(root.querySelectorAll('g[data-page-number], g[data-page]'));
-  if (byPageAttr.length > 1) return byPageAttr;
+		if (deck.dialect === 'slide-call') {
+			const m = card.content.match(/^[ \t]*#slide/);
+			if (!m) continue;
+			let q = m[0].length;
+			for (;;) {
+				while (card.content[q] === ' ' || card.content[q] === '\t') q += 1;
+				if (card.content[q] === '(') q = skipBalanced(card.content, q);
+				else break;
+			}
+			if (card.content[q] === '[') points.push({ offset: contentStart + q + 1, text });
+			continue;
+		}
 
-  let cursor: Element = root;
-  for (let depth = 0; depth < 6; depth += 1) {
-    const childGroups = Array.from(cursor.children).filter(
-      (el) => el.tagName.toLowerCase() === 'g'
-    );
-    if (childGroups.length > 1) {
-      return childGroups;
-    }
-    if (childGroups.length === 1) {
-      cursor = childGroups[0];
-    } else {
-      break;
-    }
-  }
+		const delim = card.leadingDelimiter;
+		const pb = delim.match(/#pagebreak\s*\([^)\n]*\)/);
+		if (pb) {
+			points.push({ offset: delimStart + pb.index! + pb[0].length, text });
+			continue;
+		}
+		// 先頭のスライド: 区切りの中の最後の改行の手前（空行、または共通設定の最終行の末尾）
+		const lastNl = delim.lastIndexOf('\n');
+		if (lastNl === -1) continue;
+		const before = source.slice(0, delimStart + lastNl);
+		const lineStart = before.lastIndexOf('\n') + 1;
+		// 行末コメントの中に入ってしまう場合は置かない
+		const lineText = source.slice(lineStart, delimStart + lastNl);
+		if (/\/\/|\/\*/.test(lineText)) continue;
+		// 共通設定の最終行の末尾に続ける場合は、その式を ; で終わらせてから置く
+		points.push({ offset: delimStart + lastNl, text: lineText.trim() === '' ? text : `;${text}` });
+	}
 
-  return byDataAttr.length > 0 ? byDataAttr : byClass;
+	let out = '';
+	let cursor = 0;
+	const inserts: MarkerInsert[] = [];
+	for (const p of points) {
+		out += source.slice(cursor, p.offset);
+		cursor = p.offset;
+		const before = source.slice(0, p.offset);
+		const line = before.split('\n').length;
+		const col = p.offset - (before.lastIndexOf('\n') + 1) + 1;
+		inserts.push({ line, col, length: p.text.length });
+		out += p.text;
+	}
+	out += source.slice(cursor);
+	return { source: out, inserts };
 }
 
 /**
- * `<g>` 分割ができない場合（全ページが単一グループにフラットに入っている場合）に、
- * ページ幅と一致する背景 `<rect>` の Y 座標からページ単位の `viewBox` を切り出す。
+ * 目印の問い合わせ結果（[スライド番号, 1 始まりのページ]）から、
+ * 各スライドの開始ページ（0 始まり）を作る。目印が取れなかったカードは前のカードの次のページとみなす。
  */
-function splitByFullWidthBackgroundRects(
-  root: Element,
-  totalW: number,
-  totalH: number
-): string[] | null {
-  const rects = Array.from(root.querySelectorAll('rect'));
-  const pageRects: { x: number; y: number; w: number; h: number }[] = [];
-
-  for (const r of rects) {
-    const w = parseSvgLength(r.getAttribute('width'));
-    const h = parseSvgLength(r.getAttribute('height'));
-    if (!Number.isFinite(w) || !Number.isFinite(h)) continue;
-    if (w >= totalW * 0.95 && h < totalH * 0.95 && h > 20) {
-      const localX = Number(r.getAttribute('x')) || 0;
-      const localY = Number(r.getAttribute('y')) || 0;
-      const offset = getCumulativeTranslate(r, root);
-      const absX = localX + offset.x;
-      const absY = localY + offset.y;
-
-      if (!pageRects.some((pr) => Math.abs(pr.y - absY) < 2)) {
-        pageRects.push({ x: absX, y: absY, w, h });
-      }
-    }
-  }
-
-  if (pageRects.length <= 1) return null;
-  pageRects.sort((a, b) => a.y - b.y);
-
-  return pageRects.map((pr) => {
-    const cloned = root.cloneNode(true) as Element;
-    cloned.setAttribute('viewBox', `${pr.x} ${pr.y} ${pr.w} ${pr.h}`);
-    cloned.setAttribute('width', `${pr.w}pt`);
-    cloned.setAttribute('height', `${pr.h}pt`);
-    return cloned.outerHTML;
-  });
-}
-
-/**
- * `typst.ts` が出力した複数ページの SVG 文字列から、1 ページごとの独立 SVG 文字列配列を生成する。
- * 分割できない形式の場合は元の SVG 1 要素の配列を返す。
- */
-export function extractSlidePages(svgString: string): string[] {
-  if (!svgString || typeof DOMParser === 'undefined') return [];
-
-  try {
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(svgString, 'text/html');
-    const root = doc.querySelector('svg');
-    if (!root) {
-      return [svgString];
-    }
-
-    const vbParts = (root.getAttribute('viewBox') || '')
-      .trim()
-      .split(/\s+/)
-      .map(Number);
-    const totalW =
-      vbParts.length === 4 && Number.isFinite(vbParts[2]) && vbParts[2] > 0
-        ? vbParts[2]
-        : parseSvgLength(root.getAttribute('width')) || 841.89;
-    const totalH =
-      vbParts.length === 4 && Number.isFinite(vbParts[3]) && vbParts[3] > 0
-        ? vbParts[3]
-        : parseSvgLength(root.getAttribute('height')) || 595.28;
-
-    const pages = findSvgPageGroups(root);
-
-    if (pages.length <= 1) {
-      const rectSplit = splitByFullWidthBackgroundRects(root, totalW, totalH);
-      if (rectSplit && rectSplit.length > 1) {
-        return rectSplit;
-      }
-      return [svgString];
-    }
-
-    const offsets = pages.map((p) => getCumulativeTranslate(p, root));
-
-    return pages.map((pageEl, idx) => {
-      const cloned = root.cloneNode(true) as Element;
-      const clonedPages = findSvgPageGroups(cloned);
-      clonedPages.forEach((cp, cIdx) => {
-        if (cIdx !== idx) cp.remove();
-      });
-
-      const firstRect = Array.from(pageEl.children).find(
-        (el) => el.tagName.toLowerCase() === 'rect'
-      );
-
-      const attrW =
-        parseSvgLength(pageEl.getAttribute('data-page-width')) ||
-        parseSvgLength(firstRect?.getAttribute('width') ?? null);
-      const attrH =
-        parseSvgLength(pageEl.getAttribute('data-page-height')) ||
-        parseSvgLength(firstRect?.getAttribute('height') ?? null);
-
-      const pageX = offsets[idx].x;
-      const pageY = offsets[idx].y;
-      const nextY = idx + 1 < offsets.length ? offsets[idx + 1].y : totalH;
-
-      const w = Number.isFinite(attrW) ? attrW : totalW;
-      const h = Number.isFinite(attrH) ? attrH : Math.max(10, nextY - pageY);
-
-      cloned.setAttribute('viewBox', `${pageX} ${pageY} ${w} ${h}`);
-      cloned.setAttribute('width', `${w}pt`);
-      cloned.setAttribute('height', `${h}pt`);
-
-      return cloned.outerHTML;
-    });
-  } catch {
-    return [svgString];
-  }
+export function slideStartPages(slideCount: number, found: unknown): number[] {
+	const byIndex = new Map<number, number>();
+	if (Array.isArray(found)) {
+		for (const item of found) {
+			if (!Array.isArray(item)) continue;
+			const [idx, page] = item;
+			if (typeof idx === 'number' && typeof page === 'number' && !byIndex.has(idx)) byIndex.set(idx, page - 1);
+		}
+	}
+	const starts: number[] = [];
+	for (let i = 0; i < slideCount; i += 1) {
+		const prev = i > 0 ? starts[i - 1] : -1;
+		starts.push(byIndex.get(i) ?? prev + 1);
+	}
+	return starts;
 }

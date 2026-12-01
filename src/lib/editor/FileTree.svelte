@@ -115,7 +115,7 @@
 		const stemEnd = suggested.lastIndexOf('.');
 		const raw = await dialogs.prompt({
 			title: scope === 'preload' ? '新しいプリロードファイル' : '新しいファイル',
-			message: 'フォルダは「/」で区切って指定できます（例: chapters/intro.typ）。',
+			message: '「/」でフォルダを指定できます。',
 			label: 'ファイル名',
 			defaultValue: suggested,
 			selectRange: [dir ? dir.length + 1 : 0, stemEnd > 0 ? stemEnd : suggested.length],
@@ -197,7 +197,7 @@
 		if (next === ref.path) return;
 		await session.renameFile(ref, next);
 		if (ref.scope === 'files' && ref.path.endsWith('.typ')) {
-			toast.info('他のファイルからの #import / #include のパスは自動では書き換わりません。');
+			toast.info('#import / #include のパスは自動で書き換わりません。');
 		}
 	}
 
@@ -385,9 +385,7 @@
 		{#if preloadOpen}
 			<div class="scroll small">
 				{#if preloadTree.length === 0}
-					<p class="empty">
-						ローカル専用の設定やテンプレートを置けます。コンパイル時のみ読み込まれ、GitHub には Push されません。
-					</p>
+					<p class="empty">テンプレートや設定を置けます（Push されません）</p>
 				{:else}
 					{@render tree(preloadTree, 'preload', 0)}
 				{/if}

@@ -57,7 +57,7 @@ function extractSvgDimensions(svg: string, page: number): ArtifactPageDimension 
 	const tag = svg.match(/<svg\b[^>]*>/i)?.[0] ?? '';
 
 	const viewBoxMatch = tag.match(
-		/\bviewBox\s*=\s*["']\s*([-\d.]+)\s+([-\d.]+)\s+([\d.]+)\s+([\d.]+)\s*["']/i
+		/\sviewBox\s*=\s*["']\s*([-\d.]+)\s+([-\d.]+)\s+([\d.]+)\s+([\d.]+)\s*["']/i
 	);
 	if (viewBoxMatch) {
 		const width = Number.parseFloat(viewBoxMatch[3]);
@@ -65,8 +65,8 @@ function extractSvgDimensions(svg: string, page: number): ArtifactPageDimension 
 		if (isValidDim(width) && isValidDim(height)) return { page, width, height };
 	}
 
-	const widthMatch = tag.match(/\bwidth\s*=\s*["']\s*([\d.]+)/i);
-	const heightMatch = tag.match(/\bheight\s*=\s*["']\s*([\d.]+)/i);
+	const widthMatch = tag.match(/\swidth\s*=\s*["']\s*([\d.]+)/i);
+	const heightMatch = tag.match(/\sheight\s*=\s*["']\s*([\d.]+)/i);
 	if (widthMatch && heightMatch) {
 		const width = Number.parseFloat(widthMatch[1]);
 		const height = Number.parseFloat(heightMatch[1]);
@@ -198,15 +198,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	}
 
 	// クォータ判定（上書き時は既存分を差し引く）
-	const existing = targetSlug ? await getPublishedArtifactBySlug(db, targetSlug) : null;
-	if (targetSlug) {
-		if (!existing) {
-			return json({ error: '公開リンクが見つかりません。' }, { status: 404 });
-		}
-		if (existing.user_id !== userId) {
-			return json({ error: 'この公開リンクを更新する権限がありません。' }, { status: 403 });
-		}
-	}
+	// 更新先が消えている（削除済み・別環境で作成など）か他人のリンクなら、上書きせず新規発行に切り替える
+	const found = targetSlug ? await getPublishedArtifactBySlug(db, targetSlug) : null;
+	const existing = found && found.user_id === userId ? found : null;
 
 	const usage = await getUserArtifactUsage(db, userId);
 	if (!existing && usage.count >= MAX_ARTIFACTS_PER_USER) {

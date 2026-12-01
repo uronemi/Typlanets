@@ -8,7 +8,6 @@
 	import Modal from '#lib/ui/Modal.svelte';
 	import Button from '#lib/ui/Button.svelte';
 	import Banner from '#lib/ui/Banner.svelte';
-	import SegmentedControl from '#lib/ui/SegmentedControl.svelte';
 	import { toast } from '#lib/ui/toast.svelte.ts';
 	import { session } from '#lib/client/session.svelte.ts';
 	import {
@@ -17,7 +16,7 @@
 		type PublishArtifactResult
 	} from '#lib/client/publishArtifact.ts';
 
-	type Expiry = 'keep' | 'never' | '1d' | '7d' | '30d';
+	type Expiry = 'never' | '1d' | '7d' | '30d';
 
 	let {
 		open,
@@ -40,7 +39,6 @@
 	} = $props();
 
 	let title = $state('');
-	let mode = $state<ArtifactMode>('pdf');
 	let allowPdfDownload = $state(false);
 	let expiry = $state<Expiry>('never');
 	let slug = $state<string | undefined>(undefined);
@@ -54,16 +52,18 @@
 	$effect(() => {
 		if (!open) return;
 		title = existing?.title ?? defaultTitle;
-		mode = existing?.mode ?? defaultMode;
 		allowPdfDownload = existing?.allowPdfDownload ?? false;
-		expiry = existing ? 'keep' : 'never';
+		expiry = existing?.expiresAt ? '7d' : 'never';
 		slug = existing?.slug;
 		errorMessage = null;
 		copied = false;
 	});
 
-	function expiresAtFor(value: Expiry): string | null | undefined {
-		if (value === 'keep') return undefined;
+	const currentExpiry = $derived(
+		existing?.expiresAt ? new Date(existing.expiresAt).toLocaleDateString('ja-JP') : null
+	);
+
+	function expiresAtFor(value: Expiry): string | null {
 		if (value === 'never') return null;
 		const days = value === '1d' ? 1 : value === '7d' ? 7 : 30;
 		return new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
@@ -82,16 +82,19 @@
 			const result = await publishArtifact({
 				slug,
 				title,
-				mode,
+				mode: defaultMode,
 				allowPdfDownload,
 				svgPages,
 				pdfBytes,
 				expiresAt: expiresAtFor(expiry)
 			});
-			const isUpdate = Boolean(slug);
+			const isUpdate = Boolean(slug) && result.slug === slug;
+			const replaced = Boolean(slug) && result.slug !== slug;
 			slug = result.slug;
 			await onPublished(result);
-			toast.success(isUpdate ? '公開中のリンクを最新の内容に更新しました。' : '共有リンクを発行しました。');
+			toast.success(
+				isUpdate ? 'リンクを更新しました。' : replaced ? '以前のリンクが見つからないため、新しいリンクを発行しました。' : 'リンクを発行しました。'
+			);
 		} catch (err) {
 			errorMessage = err instanceof Error ? err.message : '共有リンクの発行に失敗しました。';
 		} finally {
@@ -107,15 +110,15 @@
 			copied = true;
 			setTimeout(() => (copied = false), 1800);
 		} catch {
-			toast.error('コピーできませんでした。URL を選択して手動でコピーしてください。');
+			toast.error('コピーできませんでした。');
 		}
 	}
 </script>
 
-<Modal {open} title="共有リンク" description="閲覧専用のページとして公開します。" dismissible={!submitting} {onClose}>
+<Modal {open} title="共有リンク" dismissible={!submitting} {onClose}>
 	{#if !session.state.authenticated}
 		<div class="signin">
-			<p>共有リンクの発行にはサインインが必要です。プロジェクトの編集はサインインしなくても続けられます。</p>
+			<p>リンクの発行にはサインインが必要です。</p>
 			<Button variant="primary" icon={Github} href={session.loginUrl()}>GitHub でサインイン</Button>
 		</div>
 	{:else}
@@ -138,33 +141,15 @@
 				<input class="input" bind:value={title} maxlength="200" required disabled={submitting} />
 			</label>
 
-			<div class="field">
-				<span class="field-label">表示形式</span>
-				<SegmentedControl
-					label="表示形式"
-					value={mode}
-					onChange={(v) => (mode = v)}
-					disabled={submitting}
-					options={[
-						{ value: 'pdf', label: '文書（縦スクロール）' },
-						{ value: 'slide', label: 'スライド（1 枚ずつ）' }
-					]}
-				/>
-			</div>
-
 			<label class="field">
 				<span class="field-label">有効期限</span>
 				<select class="select" bind:value={expiry} disabled={submitting}>
-					{#if existing}
-						<option value="keep">
-							変更しない{existing.expiresAt ? `（${new Date(existing.expiresAt).toLocaleDateString('ja-JP')} まで）` : '（無期限）'}
-						</option>
-					{/if}
 					<option value="never">無期限</option>
 					<option value="1d">1 日</option>
 					<option value="7d">7 日</option>
 					<option value="30d">30 日</option>
 				</select>
+				{#if currentExpiry}<span class="field-hint">現在の期限: {currentExpiry}</span>{/if}
 			</label>
 
 			<label class="checkbox">
@@ -173,7 +158,7 @@
 			</label>
 
 			<p class="field-hint">
-				リンクを知っている人は誰でも閲覧できます。プロジェクトを更新したら「最新の内容で更新」で反映してください。
+				リンクを知っている人は誰でも閲覧できます。
 			</p>
 		</form>
 	{/if}

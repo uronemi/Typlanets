@@ -2,11 +2,19 @@
 	import { ArrowDown, ArrowUp, Ellipsis, GripVertical, Plus, Trash2, Settings2 } from '@lucide/svelte';
 	import Editor from '#lib/Editor.svelte';
 	import Button from '#lib/ui/Button.svelte';
+	import Badge from '#lib/ui/Badge.svelte';
 	import Menu, { type MenuItem } from '#lib/ui/Menu.svelte';
 	import { getCardTitle } from '#lib/slideParser.ts';
 	import type { ProjectSession } from './projectSession.svelte';
 
-	let { session }: { session: ProjectSession } = $props();
+	let {
+		session,
+		pageSpans = []
+	}: {
+		session: ProjectSession;
+		/** スライド番号（0 始まり）ごとのページ数。はみ出して複数ページになったカードを示す */
+		pageSpans?: number[];
+	} = $props();
 
 	const cards = $derived(session.deck.cards);
 	const slideTotal = $derived(cards.filter((c) => c.kind === 'slide').length);
@@ -130,6 +138,11 @@
 					>
 						{isRaw ? (idx === 0 ? '共通設定' : 'コード') : getCardTitle(card, slideNumber(idx) - 1)}
 					</button>
+					{#if !isRaw && (pageSpans[slideNumber(idx) - 1] ?? 1) > 1}
+						<Badge tone="warning" title="内容が 1 枚に収まらず、続きのページが自動で追加されています">
+							{pageSpans[slideNumber(idx) - 1]} ページ
+						</Badge>
+					{/if}
 					<Menu items={menuFor(idx)} label="スライド {isRaw ? '' : slideNumber(idx)} の操作">
 						{#snippet trigger(props)}
 							<button type="button" class="card-menu" {...props}>
