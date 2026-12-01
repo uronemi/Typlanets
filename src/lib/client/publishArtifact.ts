@@ -1,0 +1,136 @@
+export type ArtifactMode = 'slide' | 'pdf';
+
+export interface ArtifactPageDimension {
+	page: number;
+	width: number;
+	height: number;
+}
+
+export interface PublishArtifactPayload {
+	slug?: string;
+	title: string;
+	mode: ArtifactMode;
+	allowPdfDownload: boolean;
+	svgPages: string[];
+	pdfBytes?: Uint8Array | null;
+}
+
+export interface PublishArtifactResult {
+	id: string;
+	slug: string;
+	title: string;
+	mode: ArtifactMode;
+	pageCount: number;
+	allowPdfDownload: boolean;
+	updatedAt: string;
+}
+
+const MAX_PAGES = 200;
+const MAX_SVG_BYTES = 5 * 1024 * 1024; // 5MB
+const MAX_PDF_BYTES = 50 * 1024 * 1024; // 50MB
+
+/**
+ * SVG 文字列の width / height 属性または viewBox から寸法（pt/px 数値）を抽出する
+ */
+export function extractSvgDimensions(svgText: string, pageNumber: number): ArtifactPageDimension {
+	const widthMatch = svgText.match(/<svg[^>]*\bwidth=["']([0-9.]+)/i);
+	const heightMatch = svgText.match(/<svg[^>]*\bheight=["']([0-9.]+)/i);
+
+	if (widthMatch && heightMatch) {
+		const width = Number.parseFloat(widthMatch[1]);
+		const height = Number.parseFloat(heightMatch[1]);
+		if (Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0) {
+			return { page: pageNumber, width, height };
+		}
+	}
+
+	const viewBoxMatch = svgText.match(/<svg[^>]*\bviewBox=["']\s*[-0-9.]+\s+[-0-9.]+\s+([0-9.]+)\s+([0-9.]+)/i);
+	if (viewBoxMatch) {
+		const width = Number.parseFloat(viewBoxMatch[1]);
+		const height = Number.parseFloat(viewBoxMatch[2]);
+		if (Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0) {
+			return { page: pageNumber, width, height };
+		}
+	}
+
+	// フォールバック（A4 縦相当）
+	return { page: pageNumber, width: 595.28, height: 841.89 };
+}
+
+/**
+ * コンパイル済み SVG ページ群と任意 PDF を POST /api/artifacts へ送信する
+ */
+export async function publishArtifact(payload: PublishArtifactPayload): Promise<PublishArtifactResult> {
+	const trimmedTitle = payload.title.trim();
+	if (!trimmedTitle) {
+		throw new Error('タイトルを入力してください。');
+	}
+	if (payload.svgPages.length === 0) {
+		throw new Error('公開するページがありません。コンパイルエラーを解消してから再度お試しください。');
+	}
+	if (payload.svgPages.length > MAX_PAGES) {
+		throw new Error(`公開できる最大ページ数（${MAX_PAGES}ページ）を超えています。`);
+	}
+
+	const formData = new FormData();
+	const pagesMeta: ArtifactPageDimension[] = [];
+
+	payload.svgPages.forEach((svgText, index) => {
+		const pageNum = index + 1;
+		const svgBlob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' });
+		if (svgBlob.size > MAX_SVG_BYTES) {
+			throw new Error(`${pageNum} ページ目の SVG サイズが上限（5MB）を超えています。`);
+		}
+		pagesMeta.push(extractSvgDimensions(svgText, pageNum));
+		formData.append('pages', svgBlob, `page-${pageNum}.svg`);
+	});
+
+	if (payload.allowPdfDownload) {
+		if (!payload.pdfBytes || payload.pdfBytes.byteLength === 0) {
+			throw new Error('配布用 PDF の生成に失敗しました。');
+		}
+		if (payload.pdfBytes.byteLength > MAX_PDF_BYTES) {
+			throw new Error('PDF ファイルサイズが上限（50MB）を超えています。');
+		}
+		const normalizedPdfBytes = new Uint8Array(payload.pdfBytes);
+		const pdfBlob = new Blob([normalizedPdfBytes], { type: 'application/pdf' });
+ 		formData.append('pdf', pdfBlob, 'output.pdf');
+	}
+
+	const metadata = {
+		...(payload.slug ? { slug: payload.slug } : {}),
+		title: trimmedTitle,
+		mode: payload.mode,
+		allowPdfDownload: payload.allowPdfDownload,
+		pageCount: payload.svgPages.length,
+		pageDimensions: pagesMeta.map(({ width, height }) => ({ width, height }))
+	};
+
+	formData.append('metadata', JSON.stringify(metadata));
+
+	const response = await fetch('/api/artifacts', {
+		method: 'POST',
+		body: formData
+	});
+
+	if (response.status === 401) {
+		throw new Error('共有リンクの発行には GitHub ログインが必要です。');
+	}
+
+	if (!response.ok) {
+		const errBody = (await response.json().catch(() => null)) as {
+			error?: unknown;
+			message?: unknown;
+		} | null;
+		const detail =
+			typeof errBody?.error === 'string'
+				? errBody.error
+				: typeof errBody?.message === 'string'
+					? errBody.message
+					: `HTTP ${response.status}`;
+		throw new Error(`共有リンクの発行に失敗しました（${detail}）`);
+	}
+
+	const body = (await response.json()) as { artifact: PublishArtifactResult };
+  return body.artifact;
+}

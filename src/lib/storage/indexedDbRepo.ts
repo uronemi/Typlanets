@@ -1,0 +1,135 @@
+import type { Project, ProjectFile, ProjectRepository, ProjectSummary } from './types';
+
+const DB_NAME = 'typst-editor-projects';
+const DB_VERSION = 1;
+const STORE_NAME = 'projects';
+
+export const DEFAULT_MAIN_TYP =
+  '#set text(font: ("Libertinus Serif", "IPAexMincho"))\n\n= Hello, World\n\nこんにちは、Typst！\n\n$ E = m c^2 $';
+
+function openDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function cloneProjectFile(f: ProjectFile): ProjectFile {
+  return f.kind === 'text'
+    ? { path: f.path, kind: 'text', content: f.content, updatedAt: f.updatedAt }
+    : {
+        path: f.path,
+        kind: 'binary',
+        content: new Uint8Array(f.content),
+        mimeType: f.mimeType,
+        updatedAt: f.updatedAt
+      };
+}
+
+function toPlainProject(project: Project): Project {
+  return {
+    id: project.id,
+    name: project.name,
+    entryFile: project.entryFile,
+    createdAt: project.createdAt,
+    updatedAt: project.updatedAt,
+    files: project.files.map(cloneProjectFile),
+    preloadFiles: (project.preloadFiles ?? []).map(cloneProjectFile),
+    mode: project.mode,
+    publishedArtifact: project.publishedArtifact
+      ? { ...project.publishedArtifact }
+      : undefined
+  };
+}
+
+export const indexedDbRepo: ProjectRepository = {
+  async listProjects(): Promise<ProjectSummary[]> {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const req = tx.objectStore(STORE_NAME).getAll();
+      req.onsuccess = () => {
+        const list = (req.result as Project[])
+          .map((p) => ({
+            id: p.id,
+            name: p.name,
+            fileCount: p.files.length,
+            updatedAt: p.updatedAt
+          }))
+          .sort((a, b) => b.updatedAt - a.updatedAt);
+        resolve(list);
+      };
+      req.onerror = () => reject(req.error);
+    });
+  },
+
+  async getProject(id: string): Promise<Project | null> {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const req = tx.objectStore(STORE_NAME).get(id);
+      req.onsuccess = () => resolve((req.result as Project | undefined) ?? null);
+      req.onerror = () => reject(req.error);
+    });
+  },
+
+  async createProject(name: string, initialFiles?: ProjectFile[]): Promise<Project> {
+    const now = Date.now();
+    const files: ProjectFile[] =
+      initialFiles && initialFiles.length > 0
+        ? initialFiles
+        : [{ path: 'main.typ', kind: 'text', content: DEFAULT_MAIN_TYP, updatedAt: now }];
+
+    const entry =
+      files.find((f) => f.kind === 'text' && f.path === 'main.typ')?.path ??
+      files.find((f) => f.kind === 'text' && f.path.endsWith('.typ'))?.path ??
+      files[0].path;
+
+    const project: Project = {
+      id: crypto.randomUUID(),
+      name: name.trim() || '無題のプロジェクト',
+      entryFile: entry,
+      files,
+      createdAt: now,
+      updatedAt: now
+    };
+
+    await this.saveProject(project);
+    return project;
+  },
+
+  async saveProject(project: Project): Promise<void> {
+    const db = await openDb();
+    const plain = toPlainProject({ ...project, updatedAt: Date.now() });
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).put(plain);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  },
+
+  async renameProject(id: string, name: string): Promise<void> {
+    const project = await this.getProject(id);
+    if (!project) return;
+    project.name = name.trim() || project.name;
+    await this.saveProject(project);
+  },
+
+  async deleteProject(id: string): Promise<void> {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+};
