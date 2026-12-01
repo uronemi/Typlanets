@@ -43,3 +43,15 @@ npx wrangler d1 execute typlanets-db --remote \
 ## typst.ts の更新
 
 `@myriaddreamin/typst-ts-*` を更新したら `npm run wasm` で `static/wasm/` を作り直してください。コンパイラの WASM は Cloudflare Workers の静的アセット上限（25 MiB）を超えるため、gzip 圧縮して配信しています。
+
+## ライセンス
+
+Typlanets のソースコードは [MIT No Attribution (MIT-0)](LICENSE) です。
+
+次のものは、それぞれのライセンスに従います。権利表記は [`static/third-party-notices.txt`](static/third-party-notices.txt) にまとめています（デプロイ後は `/third-party-notices.txt` で閲覧できます）。
+
+- `static/wasm/` — typst.ts / Typst（Apache License 2.0）。コンパイラには Libertinus Serif・New Computer Modern・DejaVu Sans Mono が組み込まれています
+- `static/fonts/` — IPAex フォント（[IPA Font License Agreement v1.0](static/fonts/IPA_Font_License_Agreement_v1.0.txt)）
+- 使用時に取得する BIZ UDP ゴシック／明朝・STIX Two Math・IBM Plex Mono（SIL Open Font License 1.1）
+
+依存パッケージを更新したら `npm run notices` で権利表記を作り直してください。

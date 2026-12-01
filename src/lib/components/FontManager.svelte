@@ -247,6 +247,10 @@
 				</li>
 			{/each}
 		</ul>
+		<p class="notices">
+			組み込みのフォント・コンパイラなどの権利表記は
+			<a href="/third-party-notices.txt" target="_blank" rel="noopener noreferrer">third-party-notices.txt</a> にまとめています。
+		</p>
 	</details>
 </div>
 
@@ -384,6 +388,11 @@
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
+		font-size: var(--fs-sm);
+	}
+
+	.licenses .notices {
+		margin-top: 10px;
 		font-size: var(--fs-sm);
 	}
 

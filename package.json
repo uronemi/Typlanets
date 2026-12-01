@@ -2,6 +2,7 @@
 	"name": "typlanets",
 	"version": "0.0.1",
 	"private": true,
+	"license": "MIT-0",
 	"type": "module",
 	"imports": {
 		"#lib": "./src/lib/index.js",
@@ -16,6 +17,7 @@
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"test": "vitest run",
 		"test:watch": "vitest",
+		"notices": "node scripts/third-party-notices.mjs",
 		"wasm": "gzip -9 -n -c node_modules/@myriaddreamin/typst-ts-web-compiler/pkg/typst_ts_web_compiler_bg.wasm > static/wasm/typst_ts_web_compiler_bg.wasm.gz && cp node_modules/@myriaddreamin/typst-ts-renderer/pkg/typst_ts_renderer_bg.wasm static/wasm/"
 	},
 	"devDependencies": {

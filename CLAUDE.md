@@ -15,6 +15,7 @@ npm run check        # svelte-kit sync + svelte-check (keep at 0 errors / 0 warn
 npm test             # Vitest unit tests (src/**/*.test.ts, pure logic only; uses vitest.config.ts, not vite.config.ts)
 npx vitest run src/lib/slideParser.test.ts   # single test file
 npm run wasm         # regenerate static/wasm/* after upgrading @myriaddreamin/typst-ts-*
+npm run notices      # regenerate static/third-party-notices.txt after changing dependencies
 
 npx wrangler d1 migrations apply typlanets-db --local   # or --remote
 npx wrangler types   # regenerate worker-configuration.d.ts after changing bindings/.dev.vars
