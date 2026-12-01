@@ -13,6 +13,8 @@ export interface PublishArtifactPayload {
 	allowPdfDownload: boolean;
 	svgPages: string[];
 	pdfBytes?: Uint8Array | null;
+	/** ISO 8601。null で無期限、undefined で既存設定を維持 */
+	expiresAt?: string | null;
 }
 
 export interface PublishArtifactResult {
@@ -22,12 +24,14 @@ export interface PublishArtifactResult {
 	mode: ArtifactMode;
 	pageCount: number;
 	allowPdfDownload: boolean;
+	expiresAt?: string | null;
 	updatedAt: string;
 }
 
 const MAX_PAGES = 200;
 const MAX_SVG_BYTES = 5 * 1024 * 1024; // 5MB
-const MAX_PDF_BYTES = 50 * 1024 * 1024; // 50MB
+const MAX_PDF_BYTES = 30 * 1024 * 1024; // 30MB（サーバ側の上限と揃える）
+const MAX_TOTAL_SVG_BYTES = 40 * 1024 * 1024; // 40MB
 
 /**
  * SVG 文字列の width / height 属性または viewBox から寸法（pt/px 数値）を抽出する
@@ -75,11 +79,16 @@ export async function publishArtifact(payload: PublishArtifactPayload): Promise<
 	const formData = new FormData();
 	const pagesMeta: ArtifactPageDimension[] = [];
 
+	let totalSvgBytes = 0;
 	payload.svgPages.forEach((svgText, index) => {
 		const pageNum = index + 1;
 		const svgBlob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' });
 		if (svgBlob.size > MAX_SVG_BYTES) {
 			throw new Error(`${pageNum} ページ目の SVG サイズが上限（5MB）を超えています。`);
+		}
+		totalSvgBytes += svgBlob.size;
+		if (totalSvgBytes > MAX_TOTAL_SVG_BYTES) {
+			throw new Error('ページの合計サイズが上限（40MB）を超えています。ページ数や画像サイズを減らしてください。');
 		}
 		pagesMeta.push(extractSvgDimensions(svgText, pageNum));
 		formData.append('pages', svgBlob, `page-${pageNum}.svg`);
@@ -90,7 +99,7 @@ export async function publishArtifact(payload: PublishArtifactPayload): Promise<
 			throw new Error('配布用 PDF の生成に失敗しました。');
 		}
 		if (payload.pdfBytes.byteLength > MAX_PDF_BYTES) {
-			throw new Error('PDF ファイルサイズが上限（50MB）を超えています。');
+			throw new Error('PDF ファイルサイズが上限（30MB）を超えています。');
 		}
 		const normalizedPdfBytes = new Uint8Array(payload.pdfBytes);
 		const pdfBlob = new Blob([normalizedPdfBytes], { type: 'application/pdf' });
@@ -102,6 +111,7 @@ export async function publishArtifact(payload: PublishArtifactPayload): Promise<
 		title: trimmedTitle,
 		mode: payload.mode,
 		allowPdfDownload: payload.allowPdfDownload,
+		...(payload.expiresAt !== undefined ? { expiresAt: payload.expiresAt } : {}),
 		pageCount: payload.svgPages.length,
 		pageDimensions: pagesMeta.map(({ width, height }) => ({ width, height }))
 	};
@@ -114,7 +124,7 @@ export async function publishArtifact(payload: PublishArtifactPayload): Promise<
 	});
 
 	if (response.status === 401) {
-		throw new Error('共有リンクの発行には GitHub ログインが必要です。');
+		throw new Error('共有リンクの発行にはサインインが必要です。');
 	}
 
 	if (!response.ok) {
@@ -128,7 +138,7 @@ export async function publishArtifact(payload: PublishArtifactPayload): Promise<
 				: typeof errBody?.message === 'string'
 					? errBody.message
 					: `HTTP ${response.status}`;
-		throw new Error(`共有リンクの発行に失敗しました（${detail}）`);
+		throw new Error(detail);
 	}
 
 	const body = (await response.json()) as { artifact: PublishArtifactResult };

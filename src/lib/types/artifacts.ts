@@ -12,6 +12,7 @@ export interface PublishedArtifactRow {
 	allow_pdf_download: 0 | 1;
 	r2_prefix: string;
 	expires_at: string | null;
+	byte_size?: number;
 	created_at: string;
 	updated_at: string;
 }

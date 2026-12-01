@@ -1,81 +1,74 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import Logo from '#lib/components/Logo.svelte';
+	import Button from '#lib/ui/Button.svelte';
+
+	const title = $derived(
+		page.status === 410
+			? 'この共有リンクは有効期限が切れています'
+			: page.status === 404
+				? '共有リンクが見つかりません'
+				: '表示中にエラーが発生しました'
+	);
+	const detail = $derived(
+		page.status === 404 || page.status === 410
+			? '公開が停止されたか、URL が間違っている可能性があります。共有した人に確認してください。'
+			: (page.error?.message ?? '')
+	);
 </script>
 
-<div class="error-container">
-	<div class="error-card">
-		<span class="status-code">{page.status}</span>
-		<h1>
-			{#if page.status === 410}
-				共有リンクの有効期限が切れています
-			{:else if page.status === 404}
-				ページが見つかりませんでした
-			{:else}
-				表示中にエラーが発生しました
-			{/if}
-		</h1>
-		<p>{page.error?.message ?? '共有リンクが削除されたか、URL が誤っている可能性があります。'}</p>
-		<a href="/" class="home-btn">typlanets ホームへ</a>
+<svelte:head>
+	<title>{title}</title>
+	<meta name="robots" content="noindex, nofollow" />
+</svelte:head>
+
+<div class="wrap">
+	<div class="sky"><Logo /></div>
+	<div class="content">
+		<p class="status">{page.status}</p>
+		<h1>{title}</h1>
+		{#if detail}<p class="muted">{detail}</p>{/if}
+		<Button href="/">Typlanets を開く</Button>
 	</div>
 </div>
 
 <style>
-	.error-container {
-		min-height: 100%;
+	.wrap {
+		min-height: 100dvh;
+		display: flex;
+		flex-direction: column;
+	}
+
+	.sky {
 		display: flex;
 		align-items: center;
+		height: 52px;
+		padding: 0 16px;
+		background: var(--grad-sky-glow), var(--grad-sky);
+		color: var(--on-sky);
+	}
+
+	.content {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
 		justify-content: center;
-		padding: 24px;
-		background: #f4f4f5;
-		font-family: system-ui, -apple-system, sans-serif;
+		gap: 12px;
+		width: min(560px, calc(100% - 32px));
+		margin: 0 auto;
 	}
 
-	.error-card {
-		max-width: 440px;
-		width: 100%;
-		padding: 28px 24px;
-		background: #ffffff;
-		border: 1px solid #e4e4e7;
-		border-radius: 10px;
-		text-align: center;
-		box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
-	}
-
-	.status-code {
-		display: inline-block;
-		padding: 2px 8px;
-		font-size: 12px;
-		font-weight: 700;
-		color: #b91c1c;
-		background: #fee2e2;
-		border-radius: 999px;
+	.status {
+		font-family: var(--font-mono);
+		color: var(--text-subtle);
 	}
 
 	h1 {
-		margin: 12px 0 8px;
-		font-size: 18px;
-		color: #18181b;
+		font-size: 22px;
 	}
 
-	p {
-		margin: 0 0 20px;
-		font-size: 13px;
-		line-height: 1.6;
-		color: #52525b;
-	}
-
-	.home-btn {
-		display: inline-block;
-		padding: 8px 16px;
-		font-size: 13px;
-		font-weight: 600;
-		color: #ffffff;
-		background: #18181b;
-		border-radius: 6px;
-		text-decoration: none;
-	}
-
-	.home-btn:hover {
-		background: #27272a;
+	.muted {
+		margin-bottom: 8px;
 	}
 </style>

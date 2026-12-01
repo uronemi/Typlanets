@@ -18,5 +18,12 @@ export default defineConfig({
 			'@myriaddreamin/typst-ts-web-compiler',
 			'@myriaddreamin/typst-ts-renderer'
 		]
+	},
+	ssr: {
+		optimizeDeps: {
+			// @sveltejs/kit を SSR 用に事前バンドルすると kit が二重に読み込まれ、
+			// error() / redirect() が HttpError と認識されず 500 になるため除外する
+			exclude: ['@sveltejs/kit']
+		}
 	}
 });

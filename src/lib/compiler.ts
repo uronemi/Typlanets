@@ -2,84 +2,231 @@ import { getUserFontBytes } from './userFonts';
 import { listGlobalPreloadFiles } from './preloadFiles';
 import type { ProjectFile } from './storage/types';
 
-let typstPromise: Promise<any> | null = null;
+/* ------------------------------------------------------------------ */
+/* typst.ts の初期化                                                   */
+/* ------------------------------------------------------------------ */
 
-// typst の初期化は 1 回だけ行い、結果を使い回す
+let typstPromise: Promise<TypstInstance> | null = null;
+
+type TypstInstance = import('@myriaddreamin/typst.ts/contrib/snippet').TypstSnippet;
+
+// typst の初期化は 1 回だけ行い、結果を使い回す（失敗時は次回再試行できるよう破棄する）
 export async function getTypst() {
-  typstPromise ??= (async () => {
-    const [
-      {
-        $typst: typst,
-        loadFonts,
-        MemoryAccessModel,
-        FetchPackageRegistry
-      },
-      { TypstSnippet },
-      userFonts
-    ] = await Promise.all([
-      import('@myriaddreamin/typst.ts'),
+  typstPromise ??= initTypst().catch((err) => {
+    typstPromise = null;
+    throw err;
+  });
+  return typstPromise;
+}
+
+/**
+ * フォント追加・削除後などに typst を作り直す。
+ * 次回のコンパイル時に新しいフォント構成で再初期化される。
+ */
+export async function resetTypst(): Promise<void> {
+  await enqueue(async () => {
+    typstPromise = null;
+    mounted.clear();
+  });
+}
+
+/**
+ * コンパイラの WASM（約 27 MiB）は Cloudflare Workers の静的アセット上限（25 MiB）を超えるため、
+ * gzip 圧縮したファイルを配信し、ブラウザ側で展開する。
+ * 配信側が Content-Encoding を付けて自動展開済みで届いた場合にも対応する。
+ * typst.ts を更新したときは `npm run wasm` で作り直すこと。
+ */
+async function loadCompilerWasm(): Promise<Response> {
+  const res = await fetch('/wasm/typst_ts_web_compiler_bg.wasm.gz');
+  if (!res.ok) throw new Error(`コンパイラの読み込みに失敗しました（HTTP ${res.status}）`);
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  const isGzip = bytes[0] === 0x1f && bytes[1] === 0x8b;
+  const body = isGzip
+    ? new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip') as unknown as ReadableWritablePair<Uint8Array, Uint8Array>)
+    : bytes;
+  return new Response(body, { headers: { 'Content-Type': 'application/wasm' } });
+}
+
+async function initTypst() {
+  const [{ TypstSnippet }, { loadFonts, MemoryAccessModel, FetchPackageRegistry }, userFonts] =
+    await Promise.all([
       import('@myriaddreamin/typst.ts/contrib/snippet'),
+      import('@myriaddreamin/typst.ts'),
       getUserFontBytes()
     ]);
 
-    // @preview パッケージを自前プロキシ（Cloudflare R2 キャッシュ）経由で取得するレジストリ
-    class R2ProxyPackageRegistry extends FetchPackageRegistry {
-      override resolvePath(spec: { namespace: string; name: string; version: string }): string {
-        return `/api/packages/preview/${encodeURIComponent(spec.name)}/${encodeURIComponent(spec.version)}`;
-      }
-
-      override pullPackageData(spec: {
-        namespace: string;
-        name: string;
-        version: string;
-      }): Uint8Array | undefined {
-        try {
-          return super.pullPackageData(spec);
-        } catch {
-          return undefined;
-        }
-      }
+  // @preview パッケージを自前プロキシ（Cloudflare R2 キャッシュ）経由で取得するレジストリ
+  class R2ProxyPackageRegistry extends FetchPackageRegistry {
+    override resolvePath(spec: { namespace: string; name: string; version: string }): string {
+      return `/api/packages/preview/${encodeURIComponent(spec.name)}/${encodeURIComponent(spec.version)}`;
     }
 
-    const accessModel = new MemoryAccessModel();
-    const packageRegistry = new R2ProxyPackageRegistry(accessModel);
+    override pullPackageData(spec: {
+      namespace: string;
+      name: string;
+      version: string;
+    }): Uint8Array | undefined {
+      try {
+        return super.pullPackageData(spec);
+      } catch {
+        return undefined;
+      }
+    }
+  }
 
-    typst.use(
-      TypstSnippet.withAccessModel(accessModel),
-      TypstSnippet.withPackageRegistry(packageRegistry)
-    );
+  const accessModel = new MemoryAccessModel();
+  const packageRegistry = new R2ProxyPackageRegistry(accessModel);
 
-    typst.setCompilerInitOptions({
-      getModule: () => '/wasm/typst_ts_web_compiler_bg.wasm',
-      // 起動時に読み込むフォント（既定の和文フォント ＋ ユーザー追加フォント）
-      beforeBuild: [loadFonts(['/fonts/ipaexg.ttf', '/fonts/ipaexm.ttf', ...userFonts])]
-    });
-    typst.setRendererInitOptions({
-      getModule: () => '/wasm/typst_ts_renderer_bg.wasm'
-    });
-    return typst;
-  })();
-  return typstPromise;
+  // グローバルの $typst ではなく独立インスタンスを作る（resetTypst でフォント構成を作り直せるように）
+  const instance = new TypstSnippet();
+  instance.use(
+    TypstSnippet.withAccessModel(accessModel),
+    TypstSnippet.withPackageRegistry(packageRegistry)
+  );
+  instance.setCompilerInitOptions({
+    getModule: loadCompilerWasm,
+    // 起動時に読み込むフォント（既定の和文フォント ＋ ユーザー追加フォント）
+    beforeBuild: [loadFonts(['/fonts/ipaexg.ttf', '/fonts/ipaexm.ttf', ...userFonts])]
+  });
+  instance.setRendererInitOptions({
+    getModule: () => '/wasm/typst_ts_renderer_bg.wasm'
+  });
+  return instance;
 }
+
+/* ------------------------------------------------------------------ */
+/* 型                                                                  */
+/* ------------------------------------------------------------------ */
 
 export type Diagnostic = {
   severity: 'error' | 'warning';
   message: string;
   startLine: number; // 1 始まり
-  startCol: number;  // 1 始まり
-  endLine: number;   // 1 始まり
-  endCol: number;    // 1 始まり
+  startCol: number; // 1 始まり
+  endLine: number; // 1 始まり
+  endCol: number; // 1 始まり
   range: string;
-  path?: string;     // 別ファイルで発生した場合の相対パス
+  path?: string; // 別ファイルで発生した場合の相対パス
 };
 
 export type CompileResult =
   | { ok: true; svg: string; diagnostics: Diagnostic[] }
   | { ok: false; error: string; diagnostics: Diagnostic[] };
 
-export type PdfResult =
-  | { ok: true; pdf: Uint8Array }
-  | { ok: false; error: string };
+export type PdfResult = { ok: true; pdf: Uint8Array } | { ok: false; error: string };
+
+/** スライドモード時に適用する用紙プリセット（null なら文書側の設定に従う） */
+export type PagePreset = 'presentation-16-9' | 'presentation-4-3' | null;
+
+export interface CompileInput {
+  files: ProjectFile[];
+  entryFile: string;
+  preloadFiles?: ProjectFile[];
+  inputs?: Record<string, string>;
+  pagePreset?: PagePreset;
+}
+
+/* ------------------------------------------------------------------ */
+/* 直列化キュー                                                        */
+/* ------------------------------------------------------------------ */
+
+// typst のコンパイラは 1 つの仮想ファイルシステムを共有するため、
+// すべての処理をこのキューで直列に実行する（並行実行するとファイルの差し替えが競合する）
+let queue: Promise<unknown> = Promise.resolve();
+
+function enqueue<T>(task: () => Promise<T>): Promise<T> {
+  const run = queue.then(task, task);
+  queue = run.catch(() => {});
+  return run;
+}
+
+/* ------------------------------------------------------------------ */
+/* 仮想ファイルシステムの差分同期                                      */
+/* ------------------------------------------------------------------ */
+
+type TypstCompilerLike = {
+  addSource(path: string, content: string): void | Promise<void>;
+  mapShadow(path: string, content: Uint8Array): void | Promise<void>;
+  unmapShadow(path: string): void;
+};
+
+const PROJECT_ROOT = '/project/';
+const WRAPPER_ENTRY = '__typlanets_entry__.typ';
+
+type MountedEntry = { kind: 'text'; content: string } | { kind: 'binary'; ref: Uint8Array; updatedAt: number };
+
+// 仮想パス → 現在マウントしている内容
+const mounted = new Map<string, MountedEntry>();
+
+const toVirtualPath = (rel: string) => PROJECT_ROOT + rel.replace(/^\/+/, '');
+
+async function syncFiles(compiler: TypstCompilerLike, files: ProjectFile[]): Promise<void> {
+  const wanted = new Map<string, ProjectFile>();
+  for (const f of files) wanted.set(toVirtualPath(f.path), f);
+
+  // 不要になったファイルを外す
+  for (const vpath of [...mounted.keys()]) {
+    if (!wanted.has(vpath)) {
+      try {
+        compiler.unmapShadow(vpath);
+      } catch {}
+      mounted.delete(vpath);
+    }
+  }
+
+  // 追加・変更されたファイルだけを載せ直す
+  for (const [vpath, f] of wanted) {
+    const prev = mounted.get(vpath);
+    if (f.kind === 'text') {
+      if (prev?.kind === 'text' && prev.content === f.content) continue;
+      await compiler.addSource(vpath, f.content);
+      mounted.set(vpath, { kind: 'text', content: f.content });
+    } else {
+      if (prev?.kind === 'binary' && prev.ref === f.content && prev.updatedAt === f.updatedAt) continue;
+      await compiler.mapShadow(vpath, f.content);
+      mounted.set(vpath, { kind: 'binary', ref: f.content, updatedAt: f.updatedAt });
+    }
+  }
+}
+
+// グローバルプリロード → プロジェクトプリロード → 通常ファイル の優先度でマージする
+async function mergeFiles(input: CompileInput): Promise<ProjectFile[]> {
+  let globalFiles: ProjectFile[] = [];
+  try {
+    globalFiles = await listGlobalPreloadFiles();
+  } catch {}
+
+  const merged = new Map<string, ProjectFile>();
+  for (const f of globalFiles) merged.set(f.path, f);
+  for (const f of input.preloadFiles ?? []) merged.set(f.path, f);
+  for (const f of input.files) merged.set(f.path, f);
+
+  // スライド用紙設定は、元ファイルを書き換えず「設定＋include」だけのラッパーで行う。
+  // 元ファイルの行番号・列番号は一切ずれない。
+  if (input.pagePreset) {
+    const entryLiteral = JSON.stringify(input.entryFile.replace(/^\/+/, ''));
+    merged.set(WRAPPER_ENTRY, {
+      path: WRAPPER_ENTRY,
+      kind: 'text',
+      content: `#set page(paper: "${input.pagePreset}")\n#include ${entryLiteral}\n`,
+      updatedAt: 0
+    });
+  }
+  return Array.from(merged.values());
+}
+
+function mainPathOf(input: CompileInput): string {
+  return toVirtualPath(input.pagePreset ? WRAPPER_ENTRY : input.entryFile);
+}
+
+/* ------------------------------------------------------------------ */
+/* 診断                                                                */
+/* ------------------------------------------------------------------ */
+
+/** 内部のラッパーエントリで発生した診断（include のトレース）は利用者のファイルではないので除外する */
+function parseDiagnostics(list: unknown): Diagnostic[] {
+  return Array.isArray(list) ? list.map(parseDiagnostic).filter((d) => d.path !== WRAPPER_ENTRY) : [];
+}
 
 // "1:2-1:9"（0 始まり）を 1 始まりの行・列に変換する
 function parseDiagnostic(raw: any): Diagnostic {
@@ -104,171 +251,91 @@ function parseDiagnostic(raw: any): Diagnostic {
   };
 }
 
-let latest = 0; // 最新の依頼の番号
-
-// 単一テキストのコンパイル（互換用）
-export async function compileToSvg(
-  text: string,
-  inputs: Record<string, string> = {}
-): Promise<CompileResult | null> {
-  return compileProject(
-    [{ path: 'main.typ', kind: 'text', content: text, updatedAt: 0 }],
-    'main.typ',
-    inputs
-  );
+function formatDiagnostics(diagnostics: Diagnostic[]): string {
+  return diagnostics
+    .map((d) => `${d.path ? `${d.path} ` : ''}${d.startLine}行目:${d.startCol}列目 [${d.severity}] ${d.message}`)
+    .join('\n');
 }
 
-// グローバルプリロード → プロジェクトプリロード → 通常ファイル の優先度でマージする
-async function mergePreloadFiles(
-  files: ProjectFile[],
-  projectPreloadFiles: ProjectFile[] = []
-): Promise<ProjectFile[]> {
-  let globalFiles: ProjectFile[] = [];
+/* ------------------------------------------------------------------ */
+/* 公開 API                                                            */
+/* ------------------------------------------------------------------ */
+
+let previewGeneration = 0;
+
+async function runSvgCompile(input: CompileInput, isStale: () => boolean): Promise<CompileResult | null> {
+  if (isStale()) return null;
   try {
-    globalFiles = await listGlobalPreloadFiles();
-  } catch {}
-
-  const merged = new Map<string, ProjectFile>();
-  for (const f of globalFiles) merged.set(f.path, f);
-  for (const f of projectPreloadFiles) merged.set(f.path, f);
-  for (const f of files) merged.set(f.path, f);
-  return Array.from(merged.values());
-}
-
-// プロジェクト内の複数ファイル（テキスト・画像等バイナリ）をマウントしてコンパイルする
-// null が返ったら「もっと新しい依頼が出たので、この結果は捨てる」の意味
-export async function compileProject(
-  files: ProjectFile[],
-  entryFile: string,
-  inputs: Record<string, string> = {},
-  projectPreloadFiles: ProjectFile[] = []
-): Promise<CompileResult | null> {
-  const id = ++latest;
-  const toVirtualPath = (rel: string) => '/project/' + rel.replace(/^\/+/, '');
-  const mainFilePath = toVirtualPath(entryFile);
-  const mountedPaths: string[] = [];
-
-  try {
-    const [typst, allFiles] = await Promise.all([
-      getTypst(),
-      mergePreloadFiles(files, projectPreloadFiles)
-    ]);
+    const [typst, allFiles] = await Promise.all([getTypst(), mergeFiles(input)]);
+    if (isStale()) return null;
     const compiler = await typst.getCompiler();
+    await syncFiles(compiler, allFiles);
 
-    for (const f of allFiles) {
-      const vpath = toVirtualPath(f.path);
-      if (f.kind === 'text') {
-        await compiler.addSource(vpath, f.content);
-      } else {
-        await compiler.mapShadow(vpath, f.content);
-      }
-      mountedPaths.push(vpath);
+    const res = await compiler.compile({
+      mainFilePath: mainPathOf(input),
+      inputs: input.inputs ?? {},
+      diagnostics: 'full'
+    });
+    if (isStale()) return null;
+
+    const diagnostics = parseDiagnostics(res?.diagnostics);
+
+    if (res?.result) {
+      const svg = await typst.svg({ vectorData: res.result });
+      if (isStale()) return null;
+      return { ok: true, svg, diagnostics };
     }
 
-    try {
-      const res = await compiler.compile({
-        mainFilePath,
-        inputs,
-        diagnostics: 'full'
-      });
-      if (id !== latest) return null;
-
-      const diagnostics: Diagnostic[] = Array.isArray(res?.diagnostics)
-        ? res.diagnostics.map(parseDiagnostic)
-        : [];
-
-      if (res?.result) {
-        const svg = await typst.svg({ vectorData: res.result });
-        if (id !== latest) return null;
-        return { ok: true, svg, diagnostics };
-      }
-
-      const error =
-        diagnostics.length > 0
-          ? diagnostics
-              .map((d) => `${d.startLine}行目:${d.startCol}列目 [${d.severity}] ${d.message}`)
-              .join('\n')
-          : 'コンパイルに失敗しました。';
-      return { ok: false, error, diagnostics };
-    } finally {
-      for (const p of mountedPaths) {
-        try {
-          compiler.unmapShadow(p);
-        } catch {}
-      }
-    }
+    const error = diagnostics.length > 0 ? formatDiagnostics(diagnostics) : 'コンパイルに失敗しました。';
+    return { ok: false, error, diagnostics };
   } catch (e) {
-    if (id !== latest) return null;
+    if (isStale()) return null;
     return { ok: false, error: String(e), diagnostics: [] };
   }
 }
 
-// プロジェクト全体を PDF バイト列にコンパイルする
-export async function compileProjectToPdf(
-  files: ProjectFile[],
-  entryFile: string,
-  inputs: Record<string, string> = {},
-  projectPreloadFiles: ProjectFile[] = []
-): Promise<PdfResult> {
-  const toVirtualPath = (rel: string) => '/project/' + rel.replace(/^\/+/, '');
-  const mainFilePath = toVirtualPath(entryFile);
-  const mountedPaths: string[] = [];
-
-  try {
-    const [typst, allFiles] = await Promise.all([
-      getTypst(),
-      mergePreloadFiles(files, projectPreloadFiles)
-    ]);
-    const compiler = await typst.getCompiler();
-
-    for (const f of allFiles) {
-      const vpath = toVirtualPath(f.path);
-      if (f.kind === 'text') {
-        await compiler.addSource(vpath, f.content);
-      } else {
-        await compiler.mapShadow(vpath, f.content);
-      }
-      mountedPaths.push(vpath);
-    }
-
-    try {
-      const bytes = await typst.pdf({ mainFilePath, inputs });
-      if (!bytes) {
-        return {
-          ok: false,
-          error: 'PDF の生成に失敗しました。コードにエラーがないか確認してください。'
-        };
-      }
-      return { ok: true, pdf: new Uint8Array(bytes) };
-    } finally {
-      for (const p of mountedPaths) {
-        try {
-          compiler.unmapShadow(p);
-        } catch {}
-      }
-    }
-  } catch (e) {
-    return { ok: false, error: String(e) };
-  }
+/**
+ * プレビュー用コンパイル。
+ * 実行待ちの間により新しいプレビュー要求が来た場合は null を返す（結果は捨ててよい）。
+ */
+export function compilePreview(input: CompileInput): Promise<CompileResult | null> {
+  const generation = ++previewGeneration;
+  return enqueue(() => runSvgCompile(input, () => generation !== previewGeneration));
 }
 
-// 文書をコンパイルして、selector に一致する要素（metadata など）を取り出す
-// （現在は未使用。metadata を取りたくなったときに使う）
-export async function queryMeta(
-  text: string,
-  inputs: Record<string, string>,
-  selector: string
-): Promise<any[]> {
-  const typst = await getTypst();
-  const compiler = await typst.getCompiler();
-  const path = '/q-' + Math.random().toString(36).slice(2) + '.typ';
-  await compiler.addSource(path, text);
-  try {
-    return await compiler.runWithWorld({ mainFilePath: path, inputs }, async (world: any) => {
-      await world.compile({ diagnostics: 'full' }); // 先にコンパイルする
-      return await world.query({ selector });       // すでに JS のデータで返る
-    });
-  } finally {
-    try { compiler.unmapShadow(path); } catch {}
-  }
+/** 公開などで使う、打ち切られない SVG コンパイル */
+export function compileSvg(input: CompileInput): Promise<CompileResult> {
+  return enqueue(async () => (await runSvgCompile(input, () => false))!);
+}
+
+/** プロジェクト全体を PDF バイト列にコンパイルする */
+export function compilePdf(input: CompileInput): Promise<PdfResult> {
+  return enqueue(async () => {
+    try {
+      const [typst, allFiles] = await Promise.all([getTypst(), mergeFiles(input)]);
+      const compiler = await typst.getCompiler();
+      await syncFiles(compiler, allFiles);
+
+      const res = await compiler.compile({
+        mainFilePath: mainPathOf(input),
+        inputs: input.inputs ?? {},
+        diagnostics: 'full',
+        format: 1 // CompileFormatEnum.pdf
+      });
+
+      const diagnostics = parseDiagnostics(res?.diagnostics);
+      if (!res?.result) {
+        return {
+          ok: false,
+          error:
+            diagnostics.length > 0
+              ? formatDiagnostics(diagnostics)
+              : 'PDF の生成に失敗しました。コードにエラーがないか確認してください。'
+        };
+      }
+      return { ok: true, pdf: new Uint8Array(res.result) };
+    } catch (e) {
+      return { ok: false, error: String(e) };
+    }
+  });
 }

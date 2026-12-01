@@ -1,589 +1,516 @@
 <script lang="ts">
+	import {
+		ChevronLeft,
+		ChevronRight,
+		Download,
+		LayoutGrid,
+		Maximize,
+		Minimize,
+		Minus,
+		Plus
+	} from '@lucide/svelte';
+	import Logo from '#lib/components/Logo.svelte';
+	import IconButton from '#lib/ui/IconButton.svelte';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
 
 	const artifact = $derived(data.artifact);
 	const pages = $derived(artifact.pages);
-	const isSlideMode = $derived(artifact.mode === 'slide');
+	const isSlide = $derived(artifact.mode === 'slide');
 
-	let viewerRoot = $state<HTMLDivElement | null>(null);
+	let root = $state<HTMLDivElement | null>(null);
 	let currentIndex = $state(0);
 	let isFullscreen = $state(false);
-	let zoomPercent = $state(100);
-	let showThumbs = $state(true);
+	let zoom = $state(100);
+	let showThumbs = $state(false);
+	let touchStartX = 0;
 
-	const safeIndex = $derived(
-		pages.length > 0 ? Math.min(Math.max(0, currentIndex), pages.length - 1) : 0
-	);
+	const safeIndex = $derived(pages.length > 0 ? Math.min(Math.max(0, currentIndex), pages.length - 1) : 0);
 	const currentPage = $derived(pages[safeIndex] ?? { page: 1, width: 841.89, height: 595.28 });
-
 	const encodedSlug = $derived(encodeURIComponent(artifact.slug));
-	const pdfDownloadUrl = $derived(`/api/artifacts/${encodedSlug}/pdf`);
 
 	$effect(() => {
-		// スラッグが切り替わった際にページ位置を先頭へリセット
 		void artifact.slug;
 		currentIndex = 0;
 	});
 
-	function pageImageUrl(pageNum: number): string {
-		return `/api/artifacts/${encodedSlug}/page/${pageNum}`;
+	// 次のスライド画像を先読みする
+	$effect(() => {
+		if (!isSlide) return;
+		const next = pages[safeIndex + 1];
+		if (next) new Image().src = pageUrl(next.page);
+	});
+
+	function pageUrl(num: number): string {
+		return `/api/artifacts/${encodedSlug}/page/${num}`;
 	}
 
-	function goPrev() {
-		if (safeIndex > 0) {
-			currentIndex = safeIndex - 1;
-		}
-	}
-
-	function goNext() {
-		if (safeIndex < pages.length - 1) {
-			currentIndex = safeIndex + 1;
-		}
-	}
-
-	function adjustZoom(delta: number) {
-		zoomPercent = Math.min(200, Math.max(50, zoomPercent + delta));
+	function go(index: number) {
+		currentIndex = Math.max(0, Math.min(pages.length - 1, index));
 	}
 
 	async function toggleFullscreen() {
-		if (typeof document === 'undefined' || !viewerRoot) return;
+		if (!root) return;
 		try {
-			if (document.fullscreenElement) {
-				await document.exitFullscreen();
-			} else {
-				await viewerRoot.requestFullscreen();
-			}
+			if (document.fullscreenElement) await document.exitFullscreen();
+			else await root.requestFullscreen();
 		} catch {
-			// ブラウザポリシー等で拒否された場合は無視
+			// ブラウザのポリシーで拒否された場合は何もしない
 		}
 	}
 
-	function handleFullscreenChange() {
-		isFullscreen = typeof document !== 'undefined' && Boolean(document.fullscreenElement);
+	function onKeydown(e: KeyboardEvent) {
+		if (!isSlide || e.ctrlKey || e.metaKey || e.altKey) return;
+		const t = e.target as HTMLElement | null;
+		if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+		const actions: Record<string, () => void> = {
+			ArrowRight: () => go(safeIndex + 1),
+			ArrowDown: () => go(safeIndex + 1),
+			PageDown: () => go(safeIndex + 1),
+			' ': () => go(safeIndex + 1),
+			ArrowLeft: () => go(safeIndex - 1),
+			ArrowUp: () => go(safeIndex - 1),
+			PageUp: () => go(safeIndex - 1),
+			Home: () => go(0),
+			End: () => go(pages.length - 1),
+			f: toggleFullscreen,
+			F: toggleFullscreen
+		};
+		const action = actions[e.key];
+		if (action) {
+			e.preventDefault();
+			action();
+		}
 	}
 
-	function handleKeydown(event: KeyboardEvent) {
-		if (!isSlideMode) return;
-		if (event.ctrlKey || event.metaKey || event.altKey) return;
+	function onTouchStart(e: TouchEvent) {
+		touchStartX = e.touches[0]?.clientX ?? 0;
+	}
 
-		const target = event.target as HTMLElement | null;
-		if (
-			target &&
-			(target.tagName === 'INPUT' ||
-				target.tagName === 'TEXTAREA' ||
-				target.tagName === 'SELECT' ||
-				target.isContentEditable)
-		) {
-			return;
-		}
-
-		switch (event.key) {
-			case 'ArrowRight':
-			case 'ArrowDown':
-			case 'PageDown':
-			case ' ':
-				event.preventDefault();
-				goNext();
-				break;
-			case 'ArrowLeft':
-			case 'ArrowUp':
-			case 'PageUp':
-				event.preventDefault();
-				goPrev();
-				break;
-			case 'Home':
-				event.preventDefault();
-				currentIndex = 0;
-				break;
-			case 'End':
-				event.preventDefault();
-				currentIndex = Math.max(0, pages.length - 1);
-				break;
-			case 'f':
-			case 'F':
-				event.preventDefault();
-				toggleFullscreen();
-				break;
-		}
+	function onTouchEnd(e: TouchEvent) {
+		const dx = (e.changedTouches[0]?.clientX ?? 0) - touchStartX;
+		if (Math.abs(dx) > 50) go(safeIndex + (dx < 0 ? 1 : -1));
 	}
 
 	function formatDate(iso: string): string {
-		const date = new Date(iso);
-		if (Number.isNaN(date.getTime())) return '';
-		return date.toLocaleString('ja-JP', {
-			year: 'numeric',
-			month: '2-digit',
-			day: '2-digit',
-			hour: '2-digit',
-			minute: '2-digit'
-		});
+		const d = new Date(iso);
+		return Number.isNaN(d.getTime())
+			? ''
+			: d.toLocaleDateString('ja-JP', { year: 'numeric', month: 'short', day: 'numeric' });
 	}
 </script>
 
 <svelte:head>
-	<title>{artifact.title} - typlanets</title>
+	<title>{artifact.title}</title>
+	<meta name="robots" content="noindex, nofollow" />
 </svelte:head>
 
-<svelte:window onkeydown={handleKeydown} />
-<svelte:document onfullscreenchange={handleFullscreenChange} />
+<svelte:window onkeydown={onKeydown} />
+<svelte:document onfullscreenchange={() => (isFullscreen = Boolean(document.fullscreenElement))} />
 
-<div class="viewer-shell" class:fullscreen={isFullscreen} bind:this={viewerRoot}>
-	<header class="viewer-header">
-		<div class="header-left">
-			<span class="mode-badge">{isSlideMode ? 'SLIDE' : 'DOCUMENT'}</span>
-			<h1 class="doc-title" title={artifact.title}>{artifact.title}</h1>
-			{#if artifact.updatedAt}
-				<span class="meta-text">更新: {formatDate(artifact.updatedAt)}</span>
-			{/if}
+<div class="viewer" class:fullscreen={isFullscreen} bind:this={root}>
+	<header class="bar">
+		<div class="title-block">
+			<h1 title={artifact.title}>{artifact.title}</h1>
+			<span class="meta">
+				{isSlide ? 'スライド' : '文書'} · {pages.length} ページ
+				{#if artifact.updatedAt}· {formatDate(artifact.updatedAt)} 更新{/if}
+			</span>
 		</div>
 
-		<div class="header-actions">
-			{#if isSlideMode}
-				<button
-					type="button"
-					class="tool-btn"
+		<div class="tools">
+			{#if isSlide}
+				<IconButton
+					icon={LayoutGrid}
+					label={showThumbs ? 'ページ一覧を隠す' : 'ページ一覧を表示'}
+					tone="on-sky"
+					active={showThumbs}
 					onclick={() => (showThumbs = !showThumbs)}
-					title="サムネイル一覧の表示切替"
-				>
-					{showThumbs ? '一覧を隠す' : 'ページ一覧'}
-				</button>
-				<button
-					type="button"
-					class="tool-btn"
+				/>
+				<IconButton
+					icon={isFullscreen ? Minimize : Maximize}
+					label={isFullscreen ? '全画面を終了 (F)' : '全画面表示 (F)'}
+					tone="on-sky"
 					onclick={toggleFullscreen}
-					title="全画面表示の切替 (F)"
-				>
-					{isFullscreen ? '全画面終了' : '全画面表示'}
-				</button>
+				/>
 			{:else}
-				<div class="zoom-group" role="group" aria-label="表示倍率">
-					<button
-						type="button"
-						class="tool-btn"
-						disabled={zoomPercent <= 50}
-						onclick={() => adjustZoom(-15)}
-					>
-						-
-					</button>
-					<span class="zoom-label">{zoomPercent}%</span>
-					<button
-						type="button"
-						class="tool-btn"
-						disabled={zoomPercent >= 200}
-						onclick={() => adjustZoom(15)}
-					>
-						+
-					</button>
+				<div class="zoom">
+					<IconButton icon={Minus} label="縮小" tone="on-sky" size="sm" disabled={zoom <= 50} onclick={() => (zoom = Math.max(50, zoom - 25))} />
+					<span class="zoom-value">{zoom}%</span>
+					<IconButton icon={Plus} label="拡大" tone="on-sky" size="sm" disabled={zoom >= 200} onclick={() => (zoom = Math.min(200, zoom + 25))} />
 				</div>
 			{/if}
-
 			{#if artifact.allowPdfDownload}
-				<a href={pdfDownloadUrl} download class="download-btn">
-					PDF ダウンロード
+				<a class="download" href="/api/artifacts/{encodedSlug}/pdf" download>
+					<Download size={14} aria-hidden={true} /><span>PDF</span>
 				</a>
 			{/if}
 		</div>
 	</header>
 
-	{#if isSlideMode}
-		<div class="slide-workspace">
-			<div class="slide-stage">
-				<div
-					class="slide-frame"
-					style="aspect-ratio: {currentPage.width} / {currentPage.height};"
-				>
-					<img
-						src={pageImageUrl(currentPage.page)}
-						alt="{artifact.title} - {currentPage.page} / {pages.length} ページ"
-						class="page-img"
-					/>
+	{#if isSlide}
+		<div class="slide-area">
+			<div class="stage" role="group" aria-label="スライド（左右にスワイプしてページ送り）" ontouchstart={onTouchStart} ontouchend={onTouchEnd}>
+				<button type="button" class="edge prev" aria-label="前のページ" disabled={safeIndex <= 0} onclick={() => go(safeIndex - 1)}>
+					<ChevronLeft size={28} aria-hidden={true} />
+				</button>
+				<div class="frame" style:aspect-ratio="{currentPage.width} / {currentPage.height}">
+					<img src={pageUrl(currentPage.page)} alt="{artifact.title}（{currentPage.page} / {pages.length} ページ）" />
 				</div>
+				<button
+					type="button"
+					class="edge next"
+					aria-label="次のページ"
+					disabled={safeIndex >= pages.length - 1}
+					onclick={() => go(safeIndex + 1)}
+				>
+					<ChevronRight size={28} aria-hidden={true} />
+				</button>
 			</div>
 
-			<div class="slide-controls">
-				<button
-					type="button"
-					class="nav-btn"
-					disabled={safeIndex <= 0}
-					onclick={goPrev}
-					aria-label="前のページ"
-				>
-					◀ 前へ
-				</button>
-				<span class="page-indicator">
-					{safeIndex + 1} / {pages.length}
-				</span>
-				<button
-					type="button"
-					class="nav-btn"
-					disabled={safeIndex >= pages.length - 1}
-					onclick={goNext}
-					aria-label="次のページ"
-				>
-					次へ ▶
-				</button>
+			<div class="progress" aria-hidden="true">
+				<div class="progress-fill" style:width="{((safeIndex + 1) / Math.max(1, pages.length)) * 100}%"></div>
 			</div>
+			<p class="counter" aria-live="polite">{safeIndex + 1} / {pages.length}</p>
 
 			{#if showThumbs && pages.length > 1}
-				<div class="thumb-bar" role="listbox" aria-label="スライドページ一覧">
+				<div class="thumbs" role="tablist" aria-label="ページ一覧">
 					{#each pages as p, idx (p.page)}
 						<button
 							type="button"
-							class="thumb-card"
+							role="tab"
+							class="thumb"
 							class:active={idx === safeIndex}
-							onclick={() => (currentIndex = idx)}
-							aria-pressed={idx === safeIndex}
+							aria-selected={idx === safeIndex}
+							aria-label="{p.page} ページ目"
+							onclick={() => go(idx)}
 						>
+							<span class="thumb-frame" style:aspect-ratio="{p.width} / {p.height}">
+								<img src={pageUrl(p.page)} alt="" loading="lazy" />
+							</span>
 							<span class="thumb-num">{p.page}</span>
-							<div
-								class="thumb-frame"
-								style="aspect-ratio: {p.width} / {p.height};"
-							>
-								<img
-									src={pageImageUrl(p.page)}
-									alt="{p.page} ページ目サムネイル"
-									loading="lazy"
-									class="page-img"
-								/>
-							</div>
 						</button>
 					{/each}
 				</div>
 			{/if}
 		</div>
 	{:else}
-		<div class="pdf-scroll-area">
-			<div class="pdf-pages-column" style="width: min(100%, {Math.round((860 * zoomPercent) / 100)}px);">
+		<div class="doc-area">
+			<div class="column" style:width="min(100%, {Math.round(8.6 * zoom)}px)">
 				{#each pages as p, idx (p.page)}
-					<figure class="pdf-page-sheet">
-						<div
-							class="pdf-page-frame"
-							style="aspect-ratio: {p.width} / {p.height};"
-						>
+					<figure class="sheet">
+						<div class="sheet-frame" style:aspect-ratio="{p.width} / {p.height}">
 							<img
-								src={pageImageUrl(p.page)}
-								alt="{artifact.title} - {p.page} / {pages.length} ページ"
-								loading={idx === 0 ? 'eager' : 'lazy'}
-								class="page-img"
+								src={pageUrl(p.page)}
+								alt="{artifact.title}（{p.page} / {pages.length} ページ）"
+								loading={idx < 2 ? 'eager' : 'lazy'}
 							/>
 						</div>
-						<figcaption class="pdf-page-caption">
-							{p.page} / {pages.length}
-						</figcaption>
+						<figcaption>{p.page} / {pages.length}</figcaption>
 					</figure>
 				{/each}
 			</div>
 		</div>
 	{/if}
+
+	{#if !isFullscreen}
+		<footer class="foot">
+			<a href="/" class="made-with"><Logo size={14} wordmark={false} /> Typlanets で作成</a>
+		</footer>
+	{/if}
 </div>
 
 <style>
-	.viewer-shell {
+	.viewer {
+		min-height: 100dvh;
 		display: flex;
 		flex-direction: column;
-		height: 100%;
-		min-height: 100%;
-		background: #e4e4e7;
-		color: #18181b;
-		font-family: system-ui, -apple-system, sans-serif;
-		overflow: hidden;
+		background: var(--paper-bg);
 	}
 
-	.viewer-shell.fullscreen {
-		background: #09090b;
-		color: #fafafa;
+	.viewer.fullscreen {
+		background: #05081a;
 	}
 
-	.viewer-header {
+	.bar {
+		position: sticky;
+		top: 0;
+		z-index: 10;
 		display: flex;
-		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
-		gap: 12px;
-		padding: 10px 16px;
-		background: #ffffff;
-		border-bottom: 1px solid #d4d4d8;
-		flex-shrink: 0;
+		gap: 16px;
+		min-height: 52px;
+		padding: 8px 16px;
+		background: var(--grad-sky-glow), var(--grad-sky);
+		color: var(--on-sky);
 	}
 
-	.viewer-shell.fullscreen .viewer-header {
-		background: #18181b;
-		border-bottom-color: #27272a;
-	}
-
-	.header-left {
-		display: flex;
-		align-items: center;
-		gap: 10px;
+	.title-block {
 		min-width: 0;
-		flex: 1;
+		display: flex;
+		flex-direction: column;
 	}
 
-	.mode-badge {
-		padding: 2px 7px;
-		font-size: 10px;
-		font-weight: 700;
-		letter-spacing: 0.04em;
-		color: #1d4ed8;
-		background: #eff6ff;
-		border: 1px solid #bfdbfe;
-		border-radius: 4px;
-		flex-shrink: 0;
-	}
-
-	.viewer-shell.fullscreen .mode-badge {
-		color: #93c5fd;
-		background: #1e3a8a;
-		border-color: #1d4ed8;
-	}
-
-	.doc-title {
-		margin: 0;
-		font-size: 15px;
-		font-weight: 700;
+	h1 {
+		font-size: var(--fs-lg);
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 
-	.meta-text {
-		font-size: 12px;
-		color: #71717a;
-		white-space: nowrap;
-		flex-shrink: 0;
+	.meta {
+		color: var(--on-sky-muted);
+		font-size: var(--fs-xs);
 	}
 
-	.header-actions {
+	.tools {
 		display: flex;
 		align-items: center;
-		gap: 8px;
-		flex-shrink: 0;
+		gap: 4px;
+		flex: none;
 	}
 
-	.zoom-group {
+	.zoom {
+		display: flex;
+		align-items: center;
+	}
+
+	.zoom-value {
+		min-width: 44px;
+		text-align: center;
+		font-size: var(--fs-sm);
+		font-variant-numeric: tabular-nums;
+		color: var(--on-sky-muted);
+	}
+
+	.download {
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
-	}
-
-	.zoom-label {
-		min-width: 44px;
-		text-align: center;
-		font-size: 12px;
-		font-variant-numeric: tabular-nums;
+		height: var(--control-h);
+		margin-left: 4px;
+		padding: 0 12px;
+		border-radius: var(--radius);
+		background: #fff;
+		color: #0f1c4d;
 		font-weight: 600;
-	}
-
-	.tool-btn,
-	.nav-btn {
-		padding: 5px 10px;
-		font-size: 12px;
-		font-weight: 600;
-		color: #18181b;
-		background: #ffffff;
-		border: 1px solid #d4d4d8;
-		border-radius: 5px;
-		cursor: pointer;
-	}
-
-	.tool-btn:hover:not(:disabled),
-	.nav-btn:hover:not(:disabled) {
-		background: #f4f4f5;
-	}
-
-	.tool-btn:disabled,
-	.nav-btn:disabled {
-		opacity: 0.45;
-		cursor: not-allowed;
-	}
-
-	.viewer-shell.fullscreen .tool-btn,
-	.viewer-shell.fullscreen .nav-btn {
-		color: #fafafa;
-		background: #27272a;
-		border-color: #3f3f46;
-	}
-
-	.viewer-shell.fullscreen .tool-btn:hover:not(:disabled),
-	.viewer-shell.fullscreen .nav-btn:hover:not(:disabled) {
-		background: #3f3f46;
-	}
-
-	.download-btn {
-		padding: 5px 12px;
-		font-size: 12px;
-		font-weight: 600;
-		color: #ffffff;
-		background: #18181b;
-		border: 1px solid #18181b;
-		border-radius: 5px;
 		text-decoration: none;
-		white-space: nowrap;
 	}
 
-	.download-btn:hover {
-		background: #27272a;
+	.download:hover {
+		text-decoration: none;
+		background: #eef2ff;
 	}
 
-	.viewer-shell.fullscreen .download-btn {
-		background: #2563eb;
-		border-color: #2563eb;
-	}
-
-	/* スライドモードレイアウト */
-	.slide-workspace {
+	/* スライド */
+	.slide-area {
 		flex: 1;
-		min-height: 0;
 		display: flex;
 		flex-direction: column;
+		align-items: center;
+		padding: 20px 16px 12px;
+		gap: 10px;
 	}
 
-	.slide-stage {
+	.stage {
+		position: relative;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 100%;
 		flex: 1;
 		min-height: 0;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		padding: 20px;
-		overflow: hidden;
 	}
 
-	.slide-frame {
-		max-width: 100%;
-		max-height: 100%;
-		height: 100%;
-		width: auto;
-		background: #ffffff;
-		box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
-		display: flex;
-		align-items: center;
-		justify-content: center;
+	.frame {
+		width: min(100%, calc((100dvh - 200px) * 16 / 9), 1280px);
+		max-height: calc(100dvh - 200px);
+		background: #fff;
+		box-shadow:
+			0 1px 3px rgba(10, 18, 48, 0.12),
+			0 12px 40px rgba(10, 18, 48, 0.16);
 	}
 
-	.page-img {
+	.fullscreen .frame {
+		width: min(100%, calc((100dvh - 120px) * 16 / 9));
+		max-height: calc(100dvh - 120px);
+	}
+
+	.frame img,
+	.sheet-frame img,
+	.thumb-frame img {
 		display: block;
 		width: 100%;
 		height: 100%;
 		object-fit: contain;
 	}
 
-	.slide-controls {
-		display: flex;
+	.edge {
+		position: absolute;
+		top: 50%;
+		transform: translateY(-50%);
+		z-index: 2;
+		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		gap: 16px;
-		padding: 8px 16px;
-		background: #f4f4f5;
-		border-top: 1px solid #d4d4d8;
-		flex-shrink: 0;
+		width: 44px;
+		height: 64px;
+		border: none;
+		border-radius: var(--radius);
+		background: color-mix(in srgb, var(--surface) 70%, transparent);
+		color: var(--text-muted);
+		opacity: 0;
+		transition: opacity 0.15s;
 	}
 
-	.viewer-shell.fullscreen .slide-controls {
-		background: #18181b;
-		border-top-color: #27272a;
+	.stage:hover .edge:not(:disabled),
+	.edge:focus-visible {
+		opacity: 1;
 	}
 
-	.page-indicator {
-		font-size: 13px;
-		font-weight: 700;
-		font-variant-numeric: tabular-nums;
-		min-width: 72px;
-		text-align: center;
+	.edge:hover {
+		color: var(--text);
 	}
 
-	.thumb-bar {
-		display: flex;
-		gap: 10px;
-		padding: 10px 16px;
-		overflow-x: auto;
-		background: #d4d4d8;
-		border-top: 1px solid #a1a1aa;
-		flex-shrink: 0;
+	.edge:disabled {
+		display: none;
 	}
 
-	.viewer-shell.fullscreen .thumb-bar {
-		background: #121215;
-		border-top-color: #27272a;
+	.prev {
+		left: 0;
 	}
 
-	.thumb-card {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 4px;
-		padding: 5px;
-		background: #ffffff;
-		border: 2px solid transparent;
-		border-radius: 6px;
-		cursor: pointer;
-		flex-shrink: 0;
+	.next {
+		right: 0;
 	}
 
-	.viewer-shell.fullscreen .thumb-card {
-		background: #27272a;
+	@media (hover: none) {
+		.edge:not(:disabled) {
+			opacity: 0.85;
+		}
 	}
 
-	.thumb-card.active {
-		border-color: #2563eb;
-		background: #eff6ff;
-	}
-
-	.viewer-shell.fullscreen .thumb-card.active {
-		background: #1e3a8a;
-	}
-
-	.thumb-num {
-		font-size: 10px;
-		font-weight: 700;
-		color: #52525b;
-	}
-
-	.viewer-shell.fullscreen .thumb-num {
-		color: #d4d4d8;
-	}
-
-	.thumb-frame {
-		height: 62px;
-		width: auto;
-		background: #ffffff;
-		border: 1px solid #e4e4e7;
+	.progress {
+		width: min(100%, 1280px);
+		height: 2px;
+		border-radius: 1px;
+		background: var(--border);
 		overflow: hidden;
 	}
 
-	/* PDF 縦スクロールモードレイアウト */
-	.pdf-scroll-area {
-		flex: 1;
-		min-height: 0;
-		overflow-y: auto;
-		padding: 24px 16px 40px;
+	.progress-fill {
+		height: 100%;
+		background: var(--accent);
+		transition: width 0.2s;
 	}
 
-	.pdf-pages-column {
-		margin: 0 auto;
+	.counter {
+		color: var(--text-muted);
+		font-size: var(--fs-sm);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.fullscreen .counter {
+		color: rgba(255, 255, 255, 0.6);
+	}
+
+	.thumbs {
+		display: flex;
+		gap: 8px;
+		max-width: 100%;
+		padding: 4px 2px 8px;
+		overflow-x: auto;
+	}
+
+	.thumb {
+		position: relative;
+		flex: none;
+		width: 120px;
+		padding: 0;
+		border: 1px solid var(--border);
+		border-radius: var(--radius-sm);
+		background: #fff;
+		overflow: hidden;
+	}
+
+	.thumb.active {
+		border-color: var(--accent);
+		box-shadow: 0 0 0 1px var(--accent);
+	}
+
+	.thumb-frame {
+		display: block;
+	}
+
+	.thumb-num {
+		position: absolute;
+		left: 4px;
+		bottom: 4px;
+		padding: 0 4px;
+		border-radius: 3px;
+		background: rgba(10, 16, 40, 0.7);
+		color: #fff;
+		font-size: 10px;
+		line-height: 15px;
+	}
+
+	/* 文書 */
+	.doc-area {
+		flex: 1;
+		display: flex;
+		justify-content: center;
+		padding: 28px 16px 40px;
+	}
+
+	.column {
 		display: flex;
 		flex-direction: column;
 		gap: 20px;
 	}
 
-	.pdf-page-sheet {
+	.sheet {
 		margin: 0;
+	}
+
+	.sheet-frame {
+		background: #fff;
+		box-shadow:
+			0 1px 3px rgba(10, 18, 48, 0.1),
+			0 6px 20px rgba(10, 18, 48, 0.08);
+	}
+
+	figcaption {
+		margin-top: 6px;
+		text-align: center;
+		color: var(--text-subtle);
+		font-size: var(--fs-xs);
+	}
+
+	.foot {
 		display: flex;
-		flex-direction: column;
+		justify-content: center;
+		padding: 12px 16px 20px;
+	}
+
+	.made-with {
+		display: inline-flex;
 		align-items: center;
 		gap: 6px;
+		color: var(--text-subtle);
+		font-size: var(--fs-xs);
+		text-decoration: none;
 	}
 
-	.pdf-page-frame {
-		width: 100%;
-		background: #ffffff;
-		box-shadow: 0 4px 18px rgba(0, 0, 0, 0.2);
+	.made-with:hover {
+		color: var(--text-muted);
+		text-decoration: none;
 	}
 
-	.pdf-page-caption {
-		font-size: 11px;
-		font-variant-numeric: tabular-nums;
-		color: #52525b;
+	@media (max-width: 560px) {
+		.meta {
+			display: none;
+		}
 	}
 </style>

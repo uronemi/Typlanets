@@ -1,10 +1,11 @@
 import { json } from '@sveltejs/kit';
 import { getValidGitHubAccessToken } from '../../../../../lib/server/db';
-import { resolveActorUserId } from '../../../../../lib/server/auth';
+import { requireUser } from '../../../../../lib/server/auth';
 import { checkRepoTargetPath, GitHubApiError } from '../../../../../lib/server/github';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ request, locals }) => {
+	const userId = requireUser(locals).id;
 	try {
 		const body = (await request.json()) as {
 			owner?: unknown;
@@ -26,7 +27,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			return json({ error: 'owner と repo は必須です。' }, { status: 400 });
 		}
 
-		const userId = await resolveActorUserId(locals);
 		const token = await getValidGitHubAccessToken(userId);
 		const result = await checkRepoTargetPath(token, {
 			owner,

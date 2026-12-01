@@ -8,12 +8,12 @@ import {
 	type AutoPushMode,
 	type GitHubResourceType
 } from '../../../../lib/server/db';
-import { resolveActorUserId } from '../../../../lib/server/auth';
+import { requireUser } from '../../../../lib/server/auth';
 import { GitHubApiError, normalizeTargetPath } from '../../../../lib/server/github';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async ({ url, locals }) => {
-	const userId = await resolveActorUserId(locals);
+	const userId = requireUser(locals).id;
 	const resourceId = url.searchParams.get('resourceId');
 
 	if (resourceId) {
@@ -26,6 +26,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 };
 
 export const POST: RequestHandler = async ({ request, locals }) => {
+	const userId = requireUser(locals).id;
 	try {
 		const body = (await request.json()) as {
 			resourceId?: unknown;
@@ -56,7 +57,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		}
 
 		const targetPath = normalizeTargetPath(rawTargetPath);
-		const userId = await resolveActorUserId(locals);
 		const link = await upsertGitHubLink({
 			userId,
 			resourceId,
@@ -80,6 +80,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 };
 
 export const PATCH: RequestHandler = async ({ request, locals }) => {
+	const userId = requireUser(locals).id;
 	try {
 		const body = (await request.json()) as {
 			resourceId?: unknown;
@@ -111,7 +112,6 @@ export const PATCH: RequestHandler = async ({ request, locals }) => {
 			return json({ error: '更新する項目を指定してください。' }, { status: 400 });
 		}
 
-		const userId = await resolveActorUserId(locals);
 		const link = await updateGitHubLinkSettings({
 			userId,
 			resourceId,
@@ -131,12 +131,12 @@ export const PATCH: RequestHandler = async ({ request, locals }) => {
 };
 
 export const DELETE: RequestHandler = async ({ url, locals }) => {
+	const userId = requireUser(locals).id;
 	const resourceId = url.searchParams.get('resourceId')?.trim();
 	if (!resourceId) {
 		return json({ error: 'resourceId を指定してください。' }, { status: 400 });
 	}
 
-	const userId = await resolveActorUserId(locals);
 	await deleteGitHubLink(userId, resourceId);
 	return json({ ok: true });
 };

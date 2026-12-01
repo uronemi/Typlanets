@@ -94,7 +94,7 @@ export async function listPublishedArtifactsByUser(
 	const result = await db
 		.prepare(
 			`SELECT id, slug, user_id, title, mode, page_count, allow_pdf_download,
-			        r2_prefix, expires_at, created_at, updated_at
+			        r2_prefix, expires_at, created_at, updated_at, byte_size
 			   FROM published_artifacts
 			  WHERE user_id = ?
 			  ORDER BY updated_at DESC`
@@ -115,7 +115,7 @@ export async function getPublishedArtifactBySlug(
 	const row = await db
 		.prepare(
 			`SELECT id, slug, user_id, title, mode, page_count, allow_pdf_download,
-			        r2_prefix, expires_at, created_at, updated_at
+			        r2_prefix, expires_at, created_at, updated_at, byte_size
 			   FROM published_artifacts
 			  WHERE slug = ?
 			  LIMIT 1`
@@ -140,6 +140,7 @@ export async function createPublishedArtifact(
 		allowPdfDownload: boolean;
 		r2Prefix: string;
 		expiresAt?: string | null;
+		byteSize: number;
 	}
 ): Promise<PublishedArtifactRow> {
 	const now = new Date().toISOString();
@@ -153,8 +154,8 @@ export async function createPublishedArtifact(
 				.prepare(
 					`INSERT INTO published_artifacts (
 						id, slug, user_id, title, mode, page_count,
-						allow_pdf_download, r2_prefix, expires_at, created_at, updated_at
-					) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+						allow_pdf_download, r2_prefix, expires_at, created_at, updated_at, byte_size
+					) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 				)
 				.bind(
 					params.id,
@@ -167,7 +168,8 @@ export async function createPublishedArtifact(
 					params.r2Prefix,
 					expiresAt,
 					now,
-					now
+					now,
+					params.byteSize
 				)
 				.run();
 
@@ -209,6 +211,7 @@ export async function updatePublishedArtifact(
 		pageCount: number;
 		allowPdfDownload: boolean;
 		expiresAt?: string | null;
+		byteSize: number;
 	}
 ): Promise<PublishedArtifactRow | null> {
 	const existing = await getPublishedArtifactBySlug(db, params.slug);
@@ -228,7 +231,8 @@ export async function updatePublishedArtifact(
 			        page_count = ?,
 			        allow_pdf_download = ?,
 			        expires_at = ?,
-			        updated_at = ?
+			        updated_at = ?,
+			        byte_size = ?
 			  WHERE slug = ? AND user_id = ?`
 		)
 		.bind(
@@ -238,6 +242,7 @@ export async function updatePublishedArtifact(
 			allowPdfInt,
 			expiresAt,
 			now,
+			params.byteSize,
 			params.slug,
 			params.userId
 		)
@@ -252,6 +257,38 @@ export async function updatePublishedArtifact(
 		expires_at: expiresAt,
 		updated_at: now
 	};
+}
+
+/**
+ * D1: ユーザーの公開リンク件数と合計バイト数（クォータ判定用）
+ */
+export async function getUserArtifactUsage(
+	db: D1Database,
+	userId: string
+): Promise<{ count: number; totalBytes: number }> {
+	const row = await db
+		.prepare(
+			`SELECT COUNT(*) AS count, COALESCE(SUM(byte_size), 0) AS total_bytes
+			   FROM published_artifacts
+			  WHERE user_id = ?`
+		)
+		.bind(userId)
+		.first<{ count: number; total_bytes: number }>();
+	return { count: row?.count ?? 0, totalBytes: row?.total_bytes ?? 0 };
+}
+
+/**
+ * SVG の簡易検証。
+ * 公開 SVG は <img> でのみ表示し、配信時も script-src 'none' の CSP を付けるため
+ * スクリプトは実行されないが、多層防御として明らかに危険なマークアップは受け付けない。
+ */
+export function isDisallowedSvg(svg: string): boolean {
+	return (
+		/<script\b/i.test(svg) ||
+		/<foreignObject\b/i.test(svg) ||
+		/<[^>]*\son[a-z]+\s*=/i.test(svg) ||
+		/(?:href|src)\s*=\s*["']?\s*javascript:/i.test(svg)
+	);
 }
 
 /**

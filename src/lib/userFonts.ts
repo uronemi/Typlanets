@@ -1,5 +1,6 @@
 import { DISTRIBUTED_FONTS, type DistributedFontEntry } from './fontCatalog';
 import { readFamilyName } from './fontName';
+import { openCachedDb } from './storage/idb';
 
 export { readFamilyName };
 
@@ -39,17 +40,7 @@ const DB_VERSION = 1;
 const STORE_NAME = 'userFonts';
 
 function openDb(): Promise<IDBDatabase> {
-	return new Promise((resolve, reject) => {
-		const req = indexedDB.open(DB_NAME, DB_VERSION);
-		req.onupgradeneeded = () => {
-			const db = req.result;
-			if (!db.objectStoreNames.contains(STORE_NAME)) {
-				db.createObjectStore(STORE_NAME, { keyPath: 'id' });
-			}
-		};
-		req.onsuccess = () => resolve(req.result);
-		req.onerror = () => reject(req.error);
-	});
+	return openCachedDb(DB_NAME, DB_VERSION, { [STORE_NAME]: 'id' });
 }
 
 async function putFontItems(items: UserFont[]): Promise<void> {

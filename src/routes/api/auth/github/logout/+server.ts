@@ -1,9 +1,9 @@
 import { json } from '@sveltejs/kit';
-import { ensureCurrentUser, removeGitHubConnection } from '../../../../../lib/server/db';
+import { destroyUserSession } from '../../../../../lib/server/auth';
 import type { RequestHandler } from './$types';
 
-export const POST: RequestHandler = async () => {
-	const userId = await ensureCurrentUser();
-	await removeGitHubConnection(userId);
+/** このブラウザのセッションだけを破棄する（GitHub 連携は維持） */
+export const POST: RequestHandler = async ({ cookies, url }) => {
+	await destroyUserSession(cookies, url);
 	return json({ ok: true });
 };

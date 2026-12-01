@@ -1,0 +1,362 @@
+/* ==========================================================================
+   Typlanets design tokens — theme "Night Sky"
+   夜空の青を基調にしたグラデーションをブランド面（ヘッダ・主要ボタン・ビューア）に限定して使い、
+   作業領域はフラットで静かなトーンに保つ。
+   ========================================================================== */
+
+:root {
+	color-scheme: light;
+
+	/* ブランド */
+	--grad-sky: linear-gradient(115deg, #070c22 0%, #0f1c4d 42%, #1f3f9e 78%, #3a63d4 100%);
+	--grad-sky-glow: radial-gradient(120% 140% at 85% -20%, rgba(122, 162, 255, 0.35) 0%, transparent 55%);
+	--grad-primary: linear-gradient(180deg, #3b6ce3 0%, #2a55c6 100%);
+	--grad-primary-hover: linear-gradient(180deg, #4676ea 0%, #2f5dd3 100%);
+	--on-sky: #eef2ff;
+	--on-sky-muted: rgba(226, 233, 255, 0.72);
+
+	/* 面 */
+	--bg: #f4f6fb;
+	--surface: #ffffff;
+	--surface-2: #f0f3f9;
+	--surface-3: #e5eaf4;
+	--paper-bg: #e8ecf4;
+	--overlay: rgba(9, 14, 34, 0.42);
+
+	/* 罫線 */
+	--border: #dce2ee;
+	--border-strong: #c4ccde;
+
+	/* 文字 */
+	--text: #0f1733;
+	--text-muted: #525c78;
+	--text-subtle: #7e879f;
+
+	/* アクセント */
+	--accent: #2d5bd0;
+	--accent-hover: #2249b0;
+	--accent-fg: #ffffff;
+	--accent-soft: #e7eefc;
+	--accent-soft-text: #1f47ad;
+	--focus-ring: 0 0 0 3px rgba(61, 108, 227, 0.32);
+
+	/* 状態 */
+	--danger: #c43440;
+	--danger-hover: #a92a35;
+	--danger-soft: #fdeef0;
+	--warning: #9a5b00;
+	--warning-soft: #fff4df;
+	--success: #18794e;
+	--success-soft: #e4f4ea;
+
+	/* 形・影 */
+	--radius-sm: 4px;
+	--radius: 6px;
+	--shadow-sm: 0 1px 2px rgba(15, 23, 51, 0.06);
+	--shadow-pop: 0 12px 32px rgba(10, 18, 48, 0.16), 0 2px 6px rgba(10, 18, 48, 0.08);
+
+	/* 文字組 */
+	--font-sans: 'Inter', 'Noto Sans JP', system-ui, -apple-system, 'Hiragino Sans', sans-serif;
+	--font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	--fs-xs: 11px;
+	--fs-sm: 12px;
+	--fs-md: 13px;
+	--fs-lg: 15px;
+	--fs-xl: 20px;
+
+	/* 寸法 */
+	--header-h: 48px;
+	--control-h: 30px;
+	--control-h-sm: 26px;
+}
+
+/* ダーク: OS 設定に従う（手動で light を選んだ場合を除く） */
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme='light']) {
+		color-scheme: dark;
+		--grad-sky: linear-gradient(115deg, #04071a 0%, #0a1438 45%, #18307c 85%, #2a4cae 100%);
+		--grad-sky-glow: radial-gradient(120% 140% at 85% -20%, rgba(122, 162, 255, 0.22) 0%, transparent 55%);
+		--grad-primary: linear-gradient(180deg, #5a86f2 0%, #3f6be0 100%);
+		--grad-primary-hover: linear-gradient(180deg, #6a92f5 0%, #4a75e6 100%);
+
+		--bg: #0a0e1b;
+		--surface: #10162a;
+		--surface-2: #151c33;
+		--surface-3: #1c2541;
+		--paper-bg: #0c1121;
+		--overlay: rgba(2, 4, 12, 0.62);
+
+		--border: #222b47;
+		--border-strong: #313d63;
+
+		--text: #e4e9f6;
+		--text-muted: #9ba5c1;
+		--text-subtle: #6d7795;
+
+		--accent: #7ea4ff;
+		--accent-hover: #9bb8ff;
+		--accent-fg: #0a1024;
+		--accent-soft: #19254d;
+		--accent-soft-text: #a9c2ff;
+		--focus-ring: 0 0 0 3px rgba(126, 164, 255, 0.35);
+
+		--danger: #f07380;
+		--danger-hover: #f58c97;
+		--danger-soft: #3a1820;
+		--warning: #f0b35a;
+		--warning-soft: #352510;
+		--success: #5fd19b;
+		--success-soft: #0f2e22;
+
+		--shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+		--shadow-pop: 0 16px 40px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.4);
+	}
+}
+
+/* ダーク: 手動指定 */
+:root[data-theme='dark'] {
+	color-scheme: dark;
+	--grad-sky: linear-gradient(115deg, #04071a 0%, #0a1438 45%, #18307c 85%, #2a4cae 100%);
+	--grad-sky-glow: radial-gradient(120% 140% at 85% -20%, rgba(122, 162, 255, 0.22) 0%, transparent 55%);
+	--grad-primary: linear-gradient(180deg, #5a86f2 0%, #3f6be0 100%);
+	--grad-primary-hover: linear-gradient(180deg, #6a92f5 0%, #4a75e6 100%);
+
+	--bg: #0a0e1b;
+	--surface: #10162a;
+	--surface-2: #151c33;
+	--surface-3: #1c2541;
+	--paper-bg: #0c1121;
+	--overlay: rgba(2, 4, 12, 0.62);
+
+	--border: #222b47;
+	--border-strong: #313d63;
+
+	--text: #e4e9f6;
+	--text-muted: #9ba5c1;
+	--text-subtle: #6d7795;
+
+	--accent: #7ea4ff;
+	--accent-hover: #9bb8ff;
+	--accent-fg: #0a1024;
+	--accent-soft: #19254d;
+	--accent-soft-text: #a9c2ff;
+	--focus-ring: 0 0 0 3px rgba(126, 164, 255, 0.35);
+
+	--danger: #f07380;
+	--danger-hover: #f58c97;
+	--danger-soft: #3a1820;
+	--warning: #f0b35a;
+	--warning-soft: #352510;
+	--success: #5fd19b;
+	--success-soft: #0f2e22;
+
+	--shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+	--shadow-pop: 0 16px 40px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+/* ==========================================================================
+   Base
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	margin: 0;
+	height: 100%;
+}
+
+body {
+	background: var(--bg);
+	color: var(--text);
+	font-family: var(--font-sans);
+	font-size: var(--fs-md);
+	line-height: 1.55;
+	-webkit-font-smoothing: antialiased;
+	text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+h4 {
+	margin: 0;
+	font-weight: 600;
+	letter-spacing: -0.01em;
+	line-height: 1.3;
+}
+
+p {
+	margin: 0;
+}
+
+a {
+	color: var(--accent);
+	text-decoration: none;
+}
+
+a:hover {
+	text-decoration: underline;
+}
+
+code,
+kbd,
+pre {
+	font-family: var(--font-mono);
+	font-size: 0.92em;
+}
+
+kbd {
+	display: inline-block;
+	padding: 0 5px;
+	border: 1px solid var(--border-strong);
+	border-bottom-width: 2px;
+	border-radius: var(--radius-sm);
+	background: var(--surface);
+	color: var(--text-muted);
+	font-size: var(--fs-xs);
+	line-height: 16px;
+}
+
+button,
+input,
+select,
+textarea {
+	font: inherit;
+	color: inherit;
+}
+
+button {
+	cursor: pointer;
+}
+
+button:disabled {
+	cursor: not-allowed;
+}
+
+:focus {
+	outline: none;
+}
+
+:focus-visible {
+	box-shadow: var(--focus-ring);
+	border-radius: var(--radius-sm);
+}
+
+::selection {
+	background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+/* スクロールバーを控えめに */
+* {
+	scrollbar-width: thin;
+	scrollbar-color: var(--border-strong) transparent;
+}
+
+/* ==========================================================================
+   共通フォーム部品
+   ========================================================================== */
+
+.input,
+.select {
+	height: var(--control-h);
+	padding: 0 10px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--surface);
+	color: var(--text);
+	font-size: var(--fs-md);
+	transition:
+		border-color 0.12s,
+		box-shadow 0.12s;
+	min-width: 0;
+}
+
+.input::placeholder {
+	color: var(--text-subtle);
+}
+
+.input:hover,
+.select:hover {
+	border-color: var(--border-strong);
+}
+
+.input:focus,
+.select:focus {
+	border-color: var(--accent);
+	box-shadow: var(--focus-ring);
+}
+
+.input:disabled,
+.select:disabled {
+	opacity: 0.6;
+}
+
+.field {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.field-label {
+	font-size: var(--fs-sm);
+	font-weight: 500;
+	color: var(--text-muted);
+}
+
+.field-hint {
+	font-size: var(--fs-sm);
+	color: var(--text-subtle);
+}
+
+.checkbox {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	cursor: pointer;
+	user-select: none;
+}
+
+.checkbox input {
+	accent-color: var(--accent);
+	width: 15px;
+	height: 15px;
+	margin: 0;
+}
+
+.visually-hidden {
+	position: absolute !important;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	white-space: nowrap;
+	border: 0;
+}
+
+.muted {
+	color: var(--text-muted);
+}
+
+.subtle {
+	color: var(--text-subtle);
+}
+
+.mono {
+	font-family: var(--font-mono);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		transition-duration: 0.01ms !important;
+	}
+}

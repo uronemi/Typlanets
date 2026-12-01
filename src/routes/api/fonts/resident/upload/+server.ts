@@ -17,6 +17,14 @@ function sanitizeFileName(raw: string): string {
 	return cleaned || 'font.ttf';
 }
 
+/** TrueType（00 01 00 00 / 'true'）・OpenType CFF（'OTTO'）・TrueType Collection（'ttcf'）のシグネチャ確認 */
+function hasFontSignature(bytes: Uint8Array): boolean {
+	if (bytes.byteLength < 12) return false;
+	const tag = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+	const isTrueType = bytes[0] === 0x00 && bytes[1] === 0x01 && bytes[2] === 0x00 && bytes[3] === 0x00;
+	return isTrueType || tag === 'OTTO' || tag === 'true' || tag === 'ttcf';
+}
+
 export const POST: RequestHandler = async ({ request, locals }) => {
 	if (!locals.user) {
 		return json({ error: 'ログインが必要です。' }, { status: 401 });
@@ -44,6 +52,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	}
 
 	const bytes = new Uint8Array(await file.arrayBuffer());
+	if (!hasFontSignature(bytes)) {
+		return json({ error: 'フォントファイルの形式が不正です（TrueType / OpenType のみ対応）。' }, { status: 400 });
+	}
 	const customFamily = formData.get('familyName');
 	const extractedFamily = readFamilyName(bytes, file.name);
 	const familyName =

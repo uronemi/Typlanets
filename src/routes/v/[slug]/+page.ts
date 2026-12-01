@@ -1,6 +1,6 @@
 import { error } from '@sveltejs/kit';
 import type { PageLoad } from './$types';
-import type { PublishedArtifactDetail } from '../../../lib/types/artifacts';
+import type { PublishedArtifactDetail } from '#lib/types/artifacts.ts';
 
 export const load: PageLoad = async ({ params, fetch }) => {
 	const res = await fetch(`/api/artifacts/${encodeURIComponent(params.slug)}`);

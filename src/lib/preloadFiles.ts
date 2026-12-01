@@ -1,23 +1,13 @@
 import type { ProjectFile } from './storage/types';
+import { openCachedDb } from './storage/idb';
+import { isTextPath, mimeTypeOf } from './fileTypes';
 
 const DB_NAME = 'typlanets-global-preload';
 const DB_VERSION = 1;
 const STORE_NAME = 'files';
 
-const TEXT_EXTS = ['.typ', '.txt', '.md', '.bib', '.yml', '.yaml', '.json', '.csv', '.toml'];
-
 function openDb(): Promise<IDBDatabase> {
-	return new Promise((resolve, reject) => {
-		const req = indexedDB.open(DB_NAME, DB_VERSION);
-		req.onupgradeneeded = () => {
-			const db = req.result;
-			if (!db.objectStoreNames.contains(STORE_NAME)) {
-				db.createObjectStore(STORE_NAME, { keyPath: 'path' });
-			}
-		};
-		req.onsuccess = () => resolve(req.result);
-		req.onerror = () => reject(req.error);
-	});
+	return openCachedDb(DB_NAME, DB_VERSION, { [STORE_NAME]: 'path' });
 }
 
 function toPlainFile(file: ProjectFile): ProjectFile {
@@ -71,11 +61,9 @@ export async function browserFileToProjectFile(
 	customPath?: string
 ): Promise<ProjectFile> {
 	const path = (customPath ?? file.name).trim().replace(/^\/+/, '');
-	const lower = path.toLowerCase();
 	const now = Date.now();
-	const isText = TEXT_EXTS.some((ext) => lower.endsWith(ext));
 
-	if (isText) {
+	if (isTextPath(path)) {
 		return {
 			path,
 			kind: 'text',
@@ -88,7 +76,7 @@ export async function browserFileToProjectFile(
 		path,
 		kind: 'binary',
 		content: new Uint8Array(await file.arrayBuffer()),
-		mimeType: file.type || 'application/octet-stream',
+		mimeType: file.type || mimeTypeOf(path),
 		updatedAt: now
 	};
 }

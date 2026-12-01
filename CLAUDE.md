@@ -1,0 +1,55 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Overview
+
+typlanets is a browser-based Typst editor: SvelteKit 3 (Svelte 5, runes forced on for all project files) deployed to Cloudflare Workers (**Free plan assumed**: 50 subrequests and ~10ms CPU per request) via `@sveltejs/adapter-cloudflare`. Typst compilation runs **entirely in the browser** via typst.ts WASM; the Worker only handles auth, GitHub sync, fonts, package proxying, and published artifacts. Code comments and UI strings are Japanese — follow that convention.
+
+## Commands
+
+```sh
+npm run dev          # Vite dev server (Cloudflare bindings emulated via wrangler/.wrangler)
+npm run build        # Production build → .svelte-kit/cloudflare
+npm run check        # svelte-kit sync + svelte-check (keep at 0 errors / 0 warnings)
+npm test             # Vitest unit tests (src/**/*.test.ts, pure logic only; uses vitest.config.ts, not vite.config.ts)
+npx vitest run src/lib/slideParser.test.ts   # single test file
+npm run wasm         # regenerate static/wasm/* after upgrading @myriaddreamin/typst-ts-*
+
+npx wrangler d1 migrations apply typlanets-db --local   # or --remote
+npx wrangler types   # regenerate worker-configuration.d.ts after changing bindings/.dev.vars
+```
+
+Local secrets live in `.dev.vars` (gitignored): `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `TOKEN_ENCRYPTION_KEY` (base64 32-byte AES-GCM key).
+
+## Conventions that bite
+
+- **Imports use `#lib/...` (package.json `imports`), not `$lib`.** The target must be an exact file: write `#lib/paths.ts`, `#lib/storage/index.ts`, `#lib/ui/toast.svelte.ts`; `.svelte` files resolve as-is.
+- **No `{@html}` for typst output.** typst.ts SVG carries global CSS (`svg { fill: none }` etc.) — render it via `src/lib/editor/SvgView.svelte` (Shadow DOM).
+- **No `window.alert/confirm/prompt`.** Use `dialogs` (`#lib/ui/dialogs.svelte.ts`) and `toast` (`#lib/ui/toast.svelte.ts`); hosts are mounted in `src/routes/+layout.svelte`.
+- UI primitives live in `src/lib/ui/` (Button, IconButton, Modal on native `<dialog>`, Menu, Popover, SegmentedControl, Badge, Banner). Colors/sizes come from CSS tokens in `src/app.css` (theme "Night Sky", light/dark via `prefers-color-scheme` + `:root[data-theme]`). Gradient (`--grad-sky`) is reserved for brand surfaces (headers, primary buttons, viewer chrome).
+- lucide has no brand icons — use `#lib/ui/GitHubIcon.svelte`.
+
+## Architecture
+
+### Client (most logic)
+
+- **Projects live in IndexedDB** (`src/lib/storage/`, `projectRepo`), connections cached via `storage/idb.ts`. A `Project` = `files` (text | binary `Uint8Array`), `entryFile`, `mode` (`pdf`|`slide`), `slideAspect`, `preloadFiles` (compile-only, never pushed), `publishedArtifact`.
+- **`src/lib/compiler.ts`**: one typst.ts `TypstSnippet` instance; **all compiles go through a serial queue** (`enqueue`). Files are diff-synced into the virtual FS under `/project/` (only changed files re-mounted). `compilePreview` is latest-wins (returns `null` when superseded); `compileSvg`/`compilePdf` never get dropped. Slide paper size is applied via a generated wrapper entry (`__typlanets_entry__.typ`: `#set page(...)` + `#include`) so user line numbers never shift; diagnostics from the wrapper are filtered out. `resetTypst()` re-inits after font changes. The compiler WASM is shipped gzipped (`static/wasm/*.wasm.gz`, Workers asset limit is 25 MiB) and decompressed in the browser.
+- **Editor page** (`src/routes/editor/[id]/+page.svelte`) is thin glue over:
+  - `editor/projectSession.svelte.ts` — `ProjectSession`: project as immutable `$state.raw` (always replace, never mutate), active file `{scope,path}`, debounced autosave with `flush()` (called on navigation/unload/visibility/Ctrl+S), `changeGeneration` for push-dirty tracking, slide deck ops.
+  - `editor/githubSync.svelte.ts` — link state, push (generation-based dirty detection), auto-push mode.
+  - Components: `EditorHeader`, `FileTree`, `SlideCardList`, `PreviewPane`, `GitHubPanel`.
+- **Slides** (`src/lib/slideParser.ts`): `serializeSlides(parseSlides(src)) === src` always holds (every char is in a card's `leadingDelimiter`/`content` or `deck.trailing`). After structural edits call `normalizeDeck()` to fix `#pagebreak()` placement. Covered by `slideParser.test.ts`.
+- `src/lib/paths.ts` `normalizeProjectPath` is the single validator for user-entered paths (rejects `..`, control chars).
+- Shared client modules: `client/session.svelte.ts` (login state, login URL with `return_to`), `client/github.ts` (link API, `pushProject`, git blob SHA), `client/preferences.svelte.ts` (default font; localStorage when logged out), `client/tarball.ts` (GitHub import tar.gz parsing).
+
+### Server (Cloudflare Worker)
+
+- Bindings `DB` (D1) and `BUCKET` (R2), accessed via `import { env } from 'cloudflare:workers'`.
+- **Auth model: logged-out users are local-only.** There is no shared/anonymous server user. `src/hooks.server.ts` resolves `locals.user` from the session cookie (`__Host-typlanets_session` on https; SHA-256 hash stored in `sessions`), then **returns 401 for every `/api/**` route not in `PUBLIC_API_RULES`** — add new public endpoints there explicitly. Routes still call `requireUser(locals)` for typing. hooks also rejects cross-origin mutations (Origin / Sec-Fetch-Site) and sets security headers.
+- In API routes, return `json(..., { status })` rather than `throw error()` (dev SSR dep-optimization can duplicate `@sveltejs/kit` and turn HttpErrors into 500s; `vite.config.ts` also excludes kit from SSR optimizeDeps).
+- OAuth (`api/auth/github/*`): state + PKCE in a cookie scoped to `/api/auth/github`, sanitized `return_to`, session rotation on login. `logout` = this browser's session; `disconnect` = revoke GitHub grant + delete token + all sessions.
+- GitHub import streams the repo tarball through the Worker (1 subrequest, size-capped) and the browser extracts it. Push inlines text files into the tree API and only uploads binaries whose client-computed blob SHA differs (≤35 per push).
+- Published artifacts: client compiles SVG pages (+ optional PDF) → `POST /api/artifacts` (multipart). D1 `published_artifacts` (with `byte_size` for per-user quotas) + R2 `published/{id}/`. Public viewer `/v/[slug]` shows pages via `<img>`; SVGs are served with a script-blocking CSP.
+- Schema changes: add a new numbered file in `migrations/`.

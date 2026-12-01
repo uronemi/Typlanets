@@ -48,7 +48,16 @@ export const GET: RequestHandler = async ({ params }) => {
 		return new Response(`Upstream registry error (${upstreamRes.status}).`, { status: 502 });
 	}
 
+	// R2 を際限なく消費されないよう、パッケージサイズに上限を設ける
+	const MAX_PACKAGE_BYTES = 30 * 1024 * 1024;
+	const declared = Number(upstreamRes.headers.get('content-length') ?? '0');
+	if (declared > MAX_PACKAGE_BYTES) {
+		return new Response('Package is too large.', { status: 413 });
+	}
 	const bytes = await upstreamRes.arrayBuffer();
+	if (bytes.byteLength > MAX_PACKAGE_BYTES) {
+		return new Response('Package is too large.', { status: 413 });
+	}
 
 	// 3. バージョン固定のため R2 に永続キャッシュ
 	await env.BUCKET.put(r2Key, bytes, {

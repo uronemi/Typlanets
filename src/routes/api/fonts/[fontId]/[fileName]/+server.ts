@@ -92,8 +92,9 @@ export const GET: RequestHandler = async ({ params }) => {
       }
     });
   } catch (err) {
+    console.error(err);
     return new Response(
-      JSON.stringify({ error: `フォント配信エラー: ${String(err)}` }),
+      JSON.stringify({ error: 'フォントの配信中にエラーが発生しました。' }),
       {
         status: 500,
         headers: { 'Content-Type': 'application/json' }

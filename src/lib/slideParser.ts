@@ -1,4 +1,5 @@
-import type { EditorMode, ProjectFile } from './storage';
+import type { EditorMode } from './storage';
+import type { PagePreset } from './compiler';
 
 export type SlideAspect = '16:9' | '4:3' | 'custom';
 
@@ -14,30 +15,21 @@ export type SlideCard = {
 export type ParsedDeck = {
   dialect: 'pagebreak' | 'slide-call';
   cards: SlideCard[];
+  /** 最後のカードの後ろに続く空白（ラウンドトリップ保持用） */
+  trailing?: string;
 };
 
 /**
- * スライドモードでのコンパイル時に、エントリファイルの先頭へデフォルトのスライド用紙設定を付与する。
- * 改行を入れずに先頭へ連結するため、元のソースの行番号（エラー位置）はズレない。
+ * スライドモードでのコンパイル時に適用する用紙プリセットを返す。
+ * 実際の適用は compiler.ts がラッパーエントリ経由で行う（元ソースは書き換えない）。
  */
-export function applySlidePageSetting(
-  files: ProjectFile[],
-  entryFile: string,
-  mode: EditorMode,
-  aspect: SlideAspect
-): ProjectFile[] {
-  if (mode !== 'slide' || aspect === 'custom') {
-    return files;
-  }
-  const paper = aspect === '4:3' ? 'presentation-4-3' : 'presentation-16-9';
-  const prefix = `#set page(paper: "${paper}"); `;
-
-  return files.map((f) =>
-    f.path === entryFile && f.kind === 'text'
-      ? { ...f, content: `${prefix}${f.content}` }
-      : f
-  );
+export function slidePagePreset(mode: EditorMode, aspect: SlideAspect): PagePreset {
+  if (mode !== 'slide' || aspect === 'custom') return null;
+  return aspect === '4:3' ? 'presentation-4-3' : 'presentation-16-9';
 }
+
+// #slide-number などを誤検出しないよう、識別子の続き（英数字・_・-）を除外する
+const SLIDE_CALL_RE = /^#slide(?![\w-])/;
 
 let seq = 0;
 function nextCardId(): string {
@@ -45,71 +37,108 @@ function nextCardId(): string {
   return `card-${Date.now()}-${seq}`;
 }
 
+const OPENERS: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
+
 /**
- * 文字列・コメント・各種括弧 (), [], {} の対応を追跡しながら、
- * 指定インデックスから始まるトップレベル式／ブロックの終了位置（次の文字の index）を返す。
+ * src[start] にある開き括弧に対応する閉じ括弧の直後の index を返す。
+ * - コードモード（( と {）では "..." を文字列として扱う
+ * - マークアップモード（[ の中）では " は通常の文字、\ はエスケープ、`...` は raw として扱う
+ * - // コメントはマークアップ中の URL（https:// など）を誤検出しないよう、直前が ':' の場合は無視する
+ * 対応が取れないまま末尾に達した場合は src.length を返す。
  */
-function scanBalancedEnd(src: string, start: number): number {
+export function skipBalanced(src: string, start: number): number {
+  const stack: string[] = [];
   let i = start;
   const len = src.length;
-  let paren = 0;
-  let bracket = 0;
-  let brace = 0;
-  let inString = false;
 
   while (i < len) {
     const ch = src[i];
     const next = src[i + 1];
+    const top = stack[stack.length - 1];
+    const inMarkup = top === '[';
 
-    if (inString) {
+    // コメント
+    if (ch === '/' && next === '/' && !(inMarkup && src[i - 1] === ':')) {
+      const nl = src.indexOf('\n', i + 2);
+      i = nl === -1 ? len : nl;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      const end = src.indexOf('*/', i + 2);
+      i = end === -1 ? len : end + 2;
+      continue;
+    }
+
+    if (inMarkup) {
       if (ch === '\\') {
         i += 2;
         continue;
       }
-      if (ch === '"') {
-        inString = false;
+      if (ch === '`') {
+        let ticks = 0;
+        while (src[i + ticks] === '`') ticks += 1;
+        const fence = '`'.repeat(ticks);
+        const end = src.indexOf(fence, i + ticks);
+        i = end === -1 ? len : end + ticks;
+        continue;
+      }
+    } else if (ch === '"') {
+      i += 1;
+      while (i < len && src[i] !== '"') {
+        i += src[i] === '\\' ? 2 : 1;
       }
       i += 1;
       continue;
     }
 
-    // 行コメント
+    if (ch in OPENERS) {
+      stack.push(ch);
+    } else if (top && ch === OPENERS[top]) {
+      stack.pop();
+      if (stack.length === 0) return i + 1;
+    }
+    i += 1;
+  }
+  return len;
+}
+
+/**
+ * 指定 index から始まるトップレベルの 1 行（途中で開いた括弧は閉じるまで継続）の
+ * 終了位置（改行の次の index）を返す。
+ */
+function scanBalancedEnd(src: string, start: number): number {
+  let i = start;
+  const len = src.length;
+
+  while (i < len) {
+    const ch = src[i];
+    const next = src[i + 1];
+
     if (ch === '/' && next === '/') {
       const nl = src.indexOf('\n', i + 2);
-      if (nl === -1) return len;
-      i = nl + 1;
-      if (paren === 0 && bracket === 0 && brace === 0) return i;
-      continue;
+      return nl === -1 ? len : nl + 1;
     }
-
-    // ブロックコメント
     if (ch === '/' && next === '*') {
       const end = src.indexOf('*/', i + 2);
       if (end === -1) return len;
       i = end + 2;
       continue;
     }
-
     if (ch === '"') {
-      inString = true;
+      i += 1;
+      while (i < len && src[i] !== '"' && src[i] !== '\n') {
+        i += src[i] === '\\' ? 2 : 1;
+      }
       i += 1;
       continue;
     }
-
-    if (ch === '(') paren += 1;
-    else if (ch === ')') paren = Math.max(0, paren - 1);
-    else if (ch === '[') bracket += 1;
-    else if (ch === ']') bracket = Math.max(0, bracket - 1);
-    else if (ch === '{') brace += 1;
-    else if (ch === '}') brace = Math.max(0, brace - 1);
-
-    if (ch === '\n' && paren === 0 && bracket === 0 && brace === 0) {
-      return i + 1;
+    if (ch in OPENERS) {
+      i = skipBalanced(src, i);
+      continue;
     }
-
+    if (ch === '\n') return i + 1;
     i += 1;
   }
-
   return len;
 }
 
@@ -172,18 +201,56 @@ function splitLeadingPreamble(source: string): {
   };
 }
 
+/** 先頭の空行（空白のみの行）部分の長さ */
+function leadingBlankLength(text: string): number {
+  return text.match(/^(?:[ \t]*\r?\n)*/)![0].length;
+}
+
+/** 末尾の空白・改行部分の長さ */
+function trailingWsLength(text: string): number {
+  return text.match(/\s*$/)![0].length;
+}
+
+/**
+ * テキスト断片を「前置空白 / 本体 / 後置空白」に分ける。
+ * 本体が空の場合は全体を前置空白として扱う。
+ */
+function splitWs(text: string): { lead: string; body: string; tail: string } {
+  if (text.trim() === '') return { lead: text, body: '', tail: '' };
+  const leadLen = leadingBlankLength(text);
+  const tailLen = trailingWsLength(text);
+  return {
+    lead: text.slice(0, leadLen),
+    body: text.slice(leadLen, text.length - tailLen),
+    tail: text.slice(text.length - tailLen)
+  };
+}
+
 /**
  * `#slide(...)` や `#slide[...]` の呼び出し範囲を検出し、カード化する。
+ * 返すカード群と trailing を連結すると、prefix + body と完全に一致する。
  */
 function parseSlideCallBody(
   body: string,
-  firstLeadingDelimiter: string
-): SlideCard[] | null {
+  prefix: string
+): { cards: SlideCard[]; trailing: string } | null {
   const cards: SlideCard[] = [];
-  let i = 0;
   const len = body.length;
+  let i = 0;
   let cursor = 0;
+  // 次のカードの前に置く区切り（直前の空白など）
+  let pending = prefix;
   let foundSlide = false;
+
+  const flushGap = (gap: string) => {
+    const { lead, body: rawBody, tail } = splitWs(gap);
+    if (rawBody === '') {
+      pending += gap;
+      return;
+    }
+    cards.push({ id: nextCardId(), kind: 'raw', content: rawBody, leadingDelimiter: pending + lead });
+    pending = tail;
+  };
 
   while (i < len) {
     const lineStart = i === 0 || body[i - 1] === '\n';
@@ -191,81 +258,39 @@ function parseSlideCallBody(
       let p = i;
       while (p < len && (body[p] === ' ' || body[p] === '\t')) p += 1;
 
-      if (/^#slide\b/.test(body.slice(p))) {
-        const between = body.slice(cursor, i);
-        if (between.trim() !== '') {
-          const rawTrimmed = between.replace(/^\n+/, '').replace(/\n+$/, '');
-          const lead =
-            cards.length === 0
-              ? firstLeadingDelimiter
-              : between.slice(0, between.indexOf(rawTrimmed)) || '\n\n';
-          cards.push({
-            id: nextCardId(),
-            kind: 'raw',
-            content: rawTrimmed,
-            leadingDelimiter: lead
-          });
-        }
+      if (SLIDE_CALL_RE.test(body.slice(p))) {
+        flushGap(body.slice(cursor, i));
 
         let callEnd = p + '#slide'.length;
-        while (callEnd < len) {
-          while (callEnd < len && (body[callEnd] === ' ' || body[callEnd] === '\t')) {
-            callEnd += 1;
-          }
-          const ch = body[callEnd];
-          if (ch === '(' || ch === '[' || ch === '{') {
-            let paren = 0;
-            let bracket = 0;
-            let brace = 0;
-            let inStr = false;
-            while (callEnd < len) {
-              const c = body[callEnd];
-              if (inStr) {
-                if (c === '\\') {
-                  callEnd += 2;
-                  continue;
-                }
-                if (c === '"') inStr = false;
-                callEnd += 1;
-                continue;
-              }
-              if (c === '"') inStr = true;
-              else if (c === '(') paren += 1;
-              else if (c === ')') paren -= 1;
-              else if (c === '[') bracket += 1;
-              else if (c === ']') bracket -= 1;
-              else if (c === '{') brace += 1;
-              else if (c === '}') brace -= 1;
-              callEnd += 1;
-              if (paren <= 0 && bracket <= 0 && brace <= 0) break;
-            }
+        // #slide(...)[...] のように引数・本文ブロックが連続する限り読み進める
+        for (;;) {
+          let q = callEnd;
+          while (q < len && (body[q] === ' ' || body[q] === '\t')) q += 1;
+          if (body[q] === '(' || body[q] === '[') {
+            callEnd = skipBalanced(body, q);
           } else {
             break;
           }
         }
-
-        const slideText = body.slice(i, callEnd).replace(/\n+$/, '');
-        const rawGap =
-          cards.length === 0 ? firstLeadingDelimiter : body.slice(cursor, i);
-        const delimiter =
-          cards.length === 0
-            ? firstLeadingDelimiter
-            : rawGap.trim() === '' && rawGap.length > 0
-              ? rawGap
-              : '\n\n';
+        // 閉じ括弧の後ろの同じ行（ラベル <x> やコメントなど）もこのカードに含める
+        let lineEnd = callEnd;
+        while (lineEnd < len && body[lineEnd] !== '\n') lineEnd += 1;
+        let contentEnd = lineEnd;
+        while (contentEnd > i && (body[contentEnd - 1] === ' ' || body[contentEnd - 1] === '\t' || body[contentEnd - 1] === '\r')) {
+          contentEnd -= 1;
+        }
 
         cards.push({
           id: nextCardId(),
           kind: 'slide',
-          content: slideText,
-          leadingDelimiter: delimiter
+          content: body.slice(i, contentEnd),
+          leadingDelimiter: pending
         });
+        pending = '';
         foundSlide = true;
 
-        while (callEnd < len && body[callEnd] !== '\n') callEnd += 1;
-        if (callEnd < len && body[callEnd] === '\n') callEnd += 1;
-        cursor = callEnd;
-        i = callEnd;
+        cursor = contentEnd;
+        i = lineEnd < len ? lineEnd + 1 : len;
         continue;
       }
     }
@@ -277,114 +302,90 @@ function parseSlideCallBody(
 
   if (!foundSlide) return null;
 
-  const tail = body.slice(cursor);
-  if (tail.trim() !== '') {
-    const tailTrimmed = tail.replace(/^\n+/, '').replace(/\n+$/, '');
-    const lead = tail.slice(0, tail.indexOf(tailTrimmed)) || '\n\n';
-    cards.push({
-      id: nextCardId(),
-      kind: 'raw',
-      content: tailTrimmed,
-      leadingDelimiter: lead
-    });
-  }
-
-  return cards;
+  flushGap(body.slice(cursor));
+  return { cards, trailing: pending };
 }
 
 /**
- * `.typ` ソースをスライドカード配列へパースする（ラウンドトリップ可能）。
+ * `.typ` ソースをスライドカード配列へパースする。
+ * serializeSlides(parseSlides(src)) === src が常に成り立つ。
  */
 export function parseSlides(source: string): ParsedDeck {
   const { preamble, delimiter, rest } = splitLeadingPreamble(source);
   const cards: SlideCard[] = [];
 
   if (preamble !== '') {
-    cards.push({
-      id: nextCardId(),
-      kind: 'raw',
-      content: preamble,
-      leadingDelimiter: ''
-    });
+    cards.push({ id: nextCardId(), kind: 'raw', content: preamble, leadingDelimiter: '' });
   }
 
-  const firstDelim = preamble !== '' ? delimiter : '';
-
-  // 1. `#slide` 呼び出し形式の判定
-  const slideCallCards = parseSlideCallBody(rest, firstDelim);
-  if (slideCallCards && slideCallCards.length > 0) {
-    return {
-      dialect: 'slide-call',
-      cards: [...cards, ...slideCallCards]
-    };
+  // 1. `#slide` 呼び出し形式
+  const slideCall = parseSlideCallBody(rest, preamble !== '' ? delimiter : '');
+  if (slideCall) {
+    return { dialect: 'slide-call', cards: [...cards, ...slideCall.cards], trailing: slideCall.trailing };
   }
 
   // 2. `#pagebreak(...)` 区切り形式
-  const lines = rest.split('\n');
-  let chunkLines: string[] = [];
-  let nextDelim = firstDelim;
-  let pendingBlankLines: string[] = [];
-
-  for (let idx = 0; idx < lines.length; idx += 1) {
-    const line = lines[idx];
-    const isPagebreak = /^\s*#pagebreak\s*\([^)]*\)\s*(?:\/\/.*)?$/.test(line);
-
-    if (isPagebreak) {
-      while (chunkLines.length > 0 && chunkLines[chunkLines.length - 1].trim() === '') {
-        pendingBlankLines.unshift(chunkLines.pop()!);
-      }
-      const content = chunkLines.join('\n');
-      cards.push({
-        id: nextCardId(),
-        kind: 'slide',
-        content,
-        leadingDelimiter: nextDelim
-      });
-
-      const beforeSep = pendingBlankLines.length > 0 ? pendingBlankLines.join('\n') + '\n' : '\n';
-      pendingBlankLines = [];
-      const afterLines: string[] = [''];
-      while (idx + 1 < lines.length && lines[idx + 1].trim() === '') {
-        idx += 1;
-        afterLines.push('');
-      }
-      nextDelim = `${beforeSep}${line}${afterLines.join('\n')}`;
-      chunkLines = [];
-    } else {
-      chunkLines.push(line);
-    }
+  const PAGEBREAK_LINE = /^[ \t]*#pagebreak\s*\([^)\n]*\)[ \t]*(?:\/\/[^\n]*)?$/gm;
+  const chunks: string[] = [];
+  const breaks: string[] = [];
+  let last = 0;
+  for (const m of rest.matchAll(PAGEBREAK_LINE)) {
+    chunks.push(rest.slice(last, m.index));
+    breaks.push(m[0]);
+    last = m.index! + m[0].length;
   }
+  chunks.push(rest.slice(last));
 
-  cards.push({
-    id: nextCardId(),
-    kind: 'slide',
-    content: chunkLines.join('\n'),
-    leadingDelimiter: nextDelim
+  let pending = preamble !== '' ? delimiter : '';
+  chunks.forEach((chunk, idx) => {
+    const { lead, body: content, tail } = splitWs(chunk);
+    cards.push({ id: nextCardId(), kind: 'slide', content, leadingDelimiter: pending + lead });
+    pending = idx < breaks.length ? tail + breaks[idx] : tail;
   });
 
-  return {
-    dialect: 'pagebreak',
-    cards
-  };
+  return { dialect: 'pagebreak', cards, trailing: pending };
 }
 
 /**
  * カード配列を単一の `.typ` ソースへ再結合する。
  */
 export function serializeSlides(deck: ParsedDeck): string {
-  if (deck.cards.length === 0) return '';
+  return deck.cards.map((card) => card.leadingDelimiter + card.content).join('') + (deck.trailing ?? '');
+}
 
-  return deck.cards
-    .map((card, idx) => {
-      if (idx === 0) return card.content;
-      const defaultDelim =
-        deck.dialect === 'pagebreak' && card.kind === 'slide'
-          ? '\n\n#pagebreak()\n\n'
-          : '\n\n';
-      const delim = card.leadingDelimiter || defaultDelim;
-      return `${delim}${card.content}`;
-    })
-    .join('');
+const PAGEBREAK_RE = /#pagebreak\s*\(/;
+
+/**
+ * カードの並べ替え・追加・削除の後に呼び、区切り文字列を整合させる。
+ * パース直後の（構造を変えていない）デッキに対しては何も変更しないため、
+ * 通常の編集ではソースのラウンドトリップが保たれる。
+ *
+ * - 先頭カードの区切りは空
+ * - pagebreak 方言: 最初のスライドの前には #pagebreak を置かず、2 枚目以降のスライドの前には必ず置く
+ * - slide-call 方言: 空の区切りは空行に補う
+ */
+export function normalizeDeck(deck: ParsedDeck): ParsedDeck {
+  let seenSlide = false;
+  const cards = deck.cards.map((card, idx) => {
+    let delim = card.leadingDelimiter;
+
+    if (idx === 0) {
+      if (PAGEBREAK_RE.test(delim)) delim = '';
+    } else if (deck.dialect === 'pagebreak' && card.kind === 'slide') {
+      const hasBreak = PAGEBREAK_RE.test(delim);
+      if (seenSlide && !hasBreak) delim = '\n\n#pagebreak()\n\n';
+      if (!seenSlide && hasBreak) delim = '\n\n';
+    } else if (deck.dialect === 'pagebreak' && card.kind === 'raw' && PAGEBREAK_RE.test(delim)) {
+      // 生コードカードの前の改ページは、後続スライドの区切りとして扱い直すため除去する
+      delim = '\n\n';
+    } else if (delim.trim() === '' && !delim.includes('\n')) {
+      delim = '\n\n';
+    }
+
+    if (card.kind === 'slide') seenSlide = true;
+    return delim === card.leadingDelimiter ? card : { ...card, leadingDelimiter: delim };
+  });
+  return { ...deck, cards };
 }
 
 /**

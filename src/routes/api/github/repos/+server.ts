@@ -1,12 +1,12 @@
 import { json } from '@sveltejs/kit';
 import { getValidGitHubAccessToken } from '../../../../lib/server/db';
-import { resolveActorUserId } from '../../../../lib/server/auth';
+import { requireUser } from '../../../../lib/server/auth';
 import { createUserRepo, GitHubApiError, listUserRepos } from '../../../../lib/server/github';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async ({ locals }) => {
+	const userId = requireUser(locals).id;
 	try {
-		const userId = await resolveActorUserId(locals);
 		const token = await getValidGitHubAccessToken(userId);
 		const repos = await listUserRepos(token);
 		return json({ repos });
@@ -20,6 +20,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 };
 
 export const POST: RequestHandler = async ({ request, locals }) => {
+	const userId = requireUser(locals).id;
 	try {
 		const body = (await request.json()) as {
 			name?: unknown;
@@ -31,7 +32,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		const description = typeof body.description === 'string' ? body.description : undefined;
 		const isPrivate = body.isPrivate !== false;
 
-		const userId = await resolveActorUserId(locals);
 		const token = await getValidGitHubAccessToken(userId);
 		const repo = await createUserRepo(token, { name, description, isPrivate });
 

@@ -4,7 +4,7 @@ import {
 	getValidGitHubAccessToken,
 	updateGitHubLinkSyncState
 } from '../../../../lib/server/db';
-import { resolveActorUserId } from '../../../../lib/server/auth';
+import { requireUser } from '../../../../lib/server/auth';
 import {
 	GitHubApiError,
 	pushProjectFilesToGitHub,
@@ -15,7 +15,7 @@ import type { RequestHandler } from './$types';
 const SYNC_LOCK_TIMEOUT_MS = 60_000;
 
 export const POST: RequestHandler = async ({ request, locals }) => {
-	const userId = await resolveActorUserId(locals);
+	const userId = requireUser(locals).id;
 	let resourceId = '';
 	let lockAcquired = false;
 
@@ -55,6 +55,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 				kind?: unknown;
 				content?: unknown;
 				contentBase64?: unknown;
+				sha?: unknown;
 			};
 
 			if (typeof raw.path !== 'string') continue;
@@ -76,7 +77,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 					files.push({
 						path: raw.path,
 						kind: 'binary',
-						content: base64
+						content: base64,
+						sha: typeof raw.sha === 'string' && /^[0-9a-f]{40}$/.test(raw.sha) ? raw.sha : undefined
 					});
 				}
 			}

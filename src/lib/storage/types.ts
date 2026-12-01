@@ -31,6 +31,7 @@ export interface Project {
   name: string;
   entryFile: string; // コンパイルの起点ファイル（通常は "main.typ"）
   mode?: EditorMode; // 表示・編集モード（未設定時は 'pdf' 扱い）
+  slideAspect?: '16:9' | '4:3' | 'custom'; // スライドモードの用紙比率
   files: ProjectFile[];
   preloadFiles?: ProjectFile[]; // このフォルダ/プロジェクト内でのみプリロードするファイル（GitHub Push 対象外）
   publishedArtifact?: PublishArtifactResult;
@@ -42,6 +43,7 @@ export interface ProjectSummary {
   id: string;
   name: string;
   fileCount: number;
+  mode: EditorMode;
   updatedAt: number;
 }
 
@@ -52,7 +54,11 @@ export interface ProjectSummary {
 export interface ProjectRepository {
   listProjects(): Promise<ProjectSummary[]>;
   getProject(id: string): Promise<Project | null>;
-  createProject(name: string, initialFiles?: ProjectFile[]): Promise<Project>;
+  createProject(
+    name: string,
+    initialFiles?: ProjectFile[],
+    options?: { mode?: EditorMode }
+  ): Promise<Project>;
   saveProject(project: Project): Promise<void>;
   renameProject(id: string, name: string): Promise<void>;
   deleteProject(id: string): Promise<void>;

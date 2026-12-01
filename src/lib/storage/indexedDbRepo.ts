@@ -1,4 +1,5 @@
-import type { Project, ProjectFile, ProjectRepository, ProjectSummary } from './types';
+import { openCachedDb } from './idb';
+import type { EditorMode, Project, ProjectFile, ProjectRepository, ProjectSummary } from './types';
 
 const DB_NAME = 'typst-editor-projects';
 const DB_VERSION = 1;
@@ -8,17 +9,7 @@ export const DEFAULT_MAIN_TYP =
   '#set text(font: ("Libertinus Serif", "IPAexMincho"))\n\n= Hello, World\n\nこんにちは、Typst！\n\n$ E = m c^2 $';
 
 function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME, { keyPath: 'id' });
-      }
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
+  return openCachedDb(DB_NAME, DB_VERSION, { [STORE_NAME]: 'id' });
 }
 
 function cloneProjectFile(f: ProjectFile): ProjectFile {
@@ -43,6 +34,7 @@ function toPlainProject(project: Project): Project {
     files: project.files.map(cloneProjectFile),
     preloadFiles: (project.preloadFiles ?? []).map(cloneProjectFile),
     mode: project.mode,
+    slideAspect: project.slideAspect,
     publishedArtifact: project.publishedArtifact
       ? { ...project.publishedArtifact }
       : undefined
@@ -61,6 +53,7 @@ export const indexedDbRepo: ProjectRepository = {
             id: p.id,
             name: p.name,
             fileCount: p.files.length,
+            mode: (p.mode === 'slide' ? 'slide' : 'pdf') as EditorMode,
             updatedAt: p.updatedAt
           }))
           .sort((a, b) => b.updatedAt - a.updatedAt);
@@ -80,7 +73,11 @@ export const indexedDbRepo: ProjectRepository = {
     });
   },
 
-  async createProject(name: string, initialFiles?: ProjectFile[]): Promise<Project> {
+  async createProject(
+    name: string,
+    initialFiles?: ProjectFile[],
+    options?: { mode?: EditorMode }
+  ): Promise<Project> {
     const now = Date.now();
     const files: ProjectFile[] =
       initialFiles && initialFiles.length > 0
@@ -97,6 +94,7 @@ export const indexedDbRepo: ProjectRepository = {
       name: name.trim() || '無題のプロジェクト',
       entryFile: entry,
       files,
+      mode: options?.mode ?? 'pdf',
       createdAt: now,
       updatedAt: now
     };

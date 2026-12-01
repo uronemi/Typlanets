@@ -129,7 +129,7 @@ export async function createUserRepo(
 }
 
 interface RawGitTreeResponse {
-	tree?: Array<{ path?: string; type?: string }>;
+	tree?: Array<{ path?: string; type?: string; sha?: string }>;
 }
 
 export async function checkRepoTargetPath(
@@ -195,7 +195,11 @@ export interface PushFileInput {
 	kind: 'text' | 'binary';
 	/** kind === 'text' の場合は UTF-8 文字列、kind === 'binary' の場合は Base64 文字列 */
 	content: string;
+	/** バイナリの git blob SHA（クライアント計算）。リモートと一致すれば送信を省略する */
+	sha?: string;
 }
+
+const MAX_BLOB_UPLOADS_PER_PUSH = 35;
 
 export type PushToGitHubResult =
 	| {
@@ -346,6 +350,7 @@ export async function pushProjectFilesToGitHub(
 	// 3. リモートブランチが存在する場合の競合チェックと既存ツリー取得
 	let baseTreeSha: string | undefined;
 	const existingUnderTarget: string[] = [];
+	const remoteShaByPath = new Map<string, string>();
 
 	if (remoteHeadSha) {
 		// 既知の lastCommitSha とリモート HEAD が不一致なら競合
@@ -374,6 +379,7 @@ export async function pushProjectFilesToGitHub(
 
 		for (const item of remoteTree.tree ?? []) {
 			if (item.type !== 'blob' || !item.path) continue;
+			if (item.sha) remoteShaByPath.set(item.path, item.sha);
 			if (!prefix) {
 				existingUnderTarget.push(item.path);
 			} else if (item.path.startsWith(prefix)) {
@@ -401,32 +407,41 @@ export async function pushProjectFilesToGitHub(
 		}
 	}
 
-	// 4. 各ファイルの Blob を作成
-	const treeEntries: Array<{
-		path: string;
-		mode: '100644';
-		type: 'blob';
-		sha: string | null;
-	}> = [];
-
+	// 4. ツリーエントリを組み立てる。
+	//    - テキストは content を直接埋め込む（blob 作成のサブリクエストが不要）
+	//    - バイナリはクライアントが計算した git blob SHA がリモートと一致すれば送らない
+	//    Workers Free プランのサブリクエスト上限（50）に収めるため、新規 blob 作成数に上限を設ける
+	type TreeEntry =
+		| { path: string; mode: '100644'; type: 'blob'; sha: string | null }
+		| { path: string; mode: '100644'; type: 'blob'; content: string };
+	const treeEntries: TreeEntry[] = [];
 	const localRepoPathSet = new Set<string>();
+
+	const changedBinaries = normalizedFiles.filter(
+		(f) => f.kind === 'binary' && !(f.sha && remoteShaByPath.get(f.repoPath) === f.sha)
+	);
+	if (changedBinaries.length > MAX_BLOB_UPLOADS_PER_PUSH) {
+		throw new GitHubApiError(
+			413,
+			`変更された画像などのバイナリファイルが多すぎます（${changedBinaries.length} 件）。${MAX_BLOB_UPLOADS_PER_PUSH} 件以下になるよう分けて Push してください。`
+		);
+	}
 
 	for (const file of normalizedFiles) {
 		localRepoPathSet.add(file.repoPath);
+		if (file.kind === 'text') {
+			treeEntries.push({ path: file.repoPath, mode: '100644', type: 'blob', content: file.content });
+			continue;
+		}
+		const remoteSha = remoteShaByPath.get(file.repoPath);
+		if (file.sha && remoteSha === file.sha) {
+			continue; // 変更なし（base_tree に含まれる）
+		}
 		const blob = await githubRequest<RawGitBlobResponse>(token, `${repoBase}/git/blobs`, {
 			method: 'POST',
-			body: JSON.stringify({
-				content: file.content,
-				encoding: file.kind === 'binary' ? 'base64' : 'utf-8'
-			})
+			body: JSON.stringify({ content: file.content, encoding: 'base64' })
 		});
-
-		treeEntries.push({
-			path: file.repoPath,
-			mode: '100644',
-			type: 'blob',
-			sha: blob.sha
-		});
+		treeEntries.push({ path: file.repoPath, mode: '100644', type: 'blob', sha: blob.sha });
 	}
 
 	// targetPath 配下でローカルから削除されたファイルはリモートからも削除（sha: null）
@@ -502,239 +517,5 @@ export async function pushProjectFilesToGitHub(
 		commitSha: createdCommit.sha,
 		commitUrl: `https://github.com/${params.owner}/${params.repo}/commit/${createdCommit.sha}`,
 		fileCount: normalizedFiles.length
-	};
-}
-
-const IMPORT_MAX_FILES = 50;
-const IMPORT_MAX_TOTAL_BYTES = 20 * 1024 * 1024; // 20 MB
-
-const TEXT_FILE_EXTENSIONS = new Set([
-	'.typ',
-	'.txt',
-	'.md',
-	'.json',
-	'.yaml',
-	'.yml',
-	'.toml',
-	'.csv',
-	'.bib',
-	'.svg',
-	'.xml',
-	'.css',
-	'.js',
-	'.ts'
-]);
-
-const BINARY_MIME_MAP: Record<string, string> = {
-	'.png': 'image/png',
-	'.jpg': 'image/jpeg',
-	'.jpeg': 'image/jpeg',
-	'.gif': 'image/gif',
-	'.webp': 'image/webp',
-	'.bmp': 'image/bmp',
-	'.pdf': 'application/pdf',
-	'.ttf': 'font/ttf',
-	'.otf': 'font/otf',
-	'.woff': 'font/woff',
-	'.woff2': 'font/woff2'
-};
-
-export interface ImportedRepoFile {
-	path: string;
-	kind: 'text' | 'binary';
-	/** kind === 'text' の場合は UTF-8 文字列、kind === 'binary' の場合は Base64 文字列 */
-	content: string;
-	mimeType?: string;
-	size: number;
-}
-
-export interface GitHubImportResult {
-	owner: string;
-	repo: string;
-	branch: string;
-	targetPath: string;
-	commitSha: string;
-	suggestedProjectName: string;
-	files: ImportedRepoFile[];
-}
-
-function getFileExtension(path: string): string {
-	const dotIdx = path.lastIndexOf('.');
-	return dotIdx === -1 ? '' : path.slice(dotIdx).toLowerCase();
-}
-
-function base64ToUtf8(b64: string): string {
-	const cleaned = b64.replace(/\s+/g, '');
-	const binary = atob(cleaned);
-	const bytes = new Uint8Array(binary.length);
-	for (let i = 0; i < binary.length; i++) {
-		bytes[i] = binary.charCodeAt(i);
-	}
-	return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
-}
-
-async function githubOptionalAuthRequest<T>(token: string | null, path: string): Promise<T> {
-	const headers: Record<string, string> = {
-		Accept: 'application/vnd.github+json',
-		'User-Agent': 'typlanets-app',
-		'X-GitHub-Api-Version': '2022-11-28'
-	};
-	if (token) {
-		headers.Authorization = `Bearer ${token}`;
-	}
-
-	const res = await fetch(`https://api.github.com${path}`, { headers });
-
-	if (!res.ok) {
-		let detail = '';
-		try {
-			const errBody = (await res.json()) as {
-				message?: string;
-				errors?: Array<{ message?: string }>;
-			};
-			detail = errBody.errors?.[0]?.message || errBody.message || '';
-		} catch {
-			// ignore JSON parse error
-		}
-		throw new GitHubApiError(
-			res.status,
-			detail ? `GitHub API エラー (${res.status}): ${detail}` : `GitHub API エラー (${res.status})`
-		);
-	}
-
-	return (await res.json()) as T;
-}
-
-export async function importGitHubRepository(
-	token: string | null,
-	params: {
-		owner: string;
-		repo: string;
-		branch?: string;
-		targetPath: string;
-	}
-): Promise<GitHubImportResult> {
-	const normalizedTarget = normalizeTargetPath(params.targetPath);
-	const encodedOwner = encodeURIComponent(params.owner);
-	const encodedRepo = encodeURIComponent(params.repo);
-	const repoBase = `/repos/${encodedOwner}/${encodedRepo}`;
-
-	// 1. リポジトリ情報取得（デフォルトブランチ確認）
-	let repoMeta: { default_branch: string };
-	try {
-		repoMeta = await githubOptionalAuthRequest<{ default_branch: string }>(token, repoBase);
-	} catch (err) {
-		if (err instanceof GitHubApiError && err.status === 404) {
-			throw new GitHubApiError(
-				404,
-				token
-					? 'リポジトリが見つからないか、アクセス権限がありません。'
-					: 'リポジトリが見つかりません（プライベートリポジトリの場合は GitHub でサインインしてください）。'
-			);
-		}
-		throw err;
-	}
-
-	const branch = params.branch?.trim() || repoMeta.default_branch || 'main';
-
-	// 2. ブランチ HEAD コミットとツリー SHA を取得
-	let branchMeta: { commit: { sha: string; commit: { tree: { sha: string } } } };
-	try {
-		branchMeta = await githubOptionalAuthRequest(
-			token,
-			`${repoBase}/branches/${encodePathSegments(branch)}`
-		);
-	} catch (err) {
-		if (err instanceof GitHubApiError && err.status === 404) {
-			throw new GitHubApiError(404, `ブランチ "${branch}" が見つかりません。`);
-		}
-		throw err;
-	}
-
-	const commitSha = branchMeta.commit.sha;
-	const treeSha = branchMeta.commit.commit.tree.sha;
-
-	// 3. 再帰ツリー取得とファイル数・合計サイズ検証
-	const treeData = await githubOptionalAuthRequest<{
-		tree?: Array<{ path?: string; type?: string; sha?: string; size?: number }>;
-	}>(token, `${repoBase}/git/trees/${treeSha}?recursive=1`);
-
-	const prefix = normalizedTarget ? `${normalizedTarget}/` : '';
-	const candidateBlobs = (treeData.tree ?? []).filter(
-		(item): item is { path: string; type: 'blob'; sha: string; size?: number } => {
-			if (item.type !== 'blob' || !item.path || !item.sha) return false;
-			return !prefix || item.path.startsWith(prefix);
-		}
-	);
-
-	if (candidateBlobs.length === 0) {
-		throw new GitHubApiError(
-			404,
-			normalizedTarget
-				? `指定パス "${normalizedTarget}" にファイルが見つかりません。`
-				: 'リポジトリ内にファイルがありません。'
-		);
-	}
-
-	if (candidateBlobs.length > IMPORT_MAX_FILES) {
-		throw new GitHubApiError(
-			413,
-			`ファイル数が上限（${IMPORT_MAX_FILES} 件）を超えています（対象: ${candidateBlobs.length} 件）。サブパスを指定してください。`
-		);
-	}
-
-	let totalBytes = 0;
-	for (const blob of candidateBlobs) {
-		totalBytes += blob.size ?? 0;
-		if (totalBytes > IMPORT_MAX_TOTAL_BYTES) {
-			throw new GitHubApiError(413, '合計ファイルサイズが上限（20 MB）を超えています。');
-		}
-	}
-
-	// 4. 各 Blob を並列取得して text / binary に変換
-	const files: ImportedRepoFile[] = await Promise.all(
-		candidateBlobs.map(async (blob) => {
-			const rawRelPath = prefix ? blob.path.slice(prefix.length) : blob.path;
-			const relPath = normalizeRelativeFilePath(rawRelPath);
-			const ext = getFileExtension(relPath);
-			const isText = TEXT_FILE_EXTENSIONS.has(ext);
-
-			const blobData = await githubOptionalAuthRequest<{ content: string }>(
-				token,
-				`${repoBase}/git/blobs/${blob.sha}`
-			);
-			const rawBase64 = blobData.content.replace(/\s+/g, '');
-
-			if (isText) {
-				return {
-					path: relPath,
-					kind: 'text',
-					content: base64ToUtf8(rawBase64),
-					size: blob.size ?? 0
-				};
-			}
-
-			return {
-				path: relPath,
-				kind: 'binary',
-				content: rawBase64,
-				mimeType: BINARY_MIME_MAP[ext] ?? 'application/octet-stream',
-				size: blob.size ?? 0
-			};
-		})
-	);
-
-	const suggestedProjectName = normalizedTarget
-		? `${params.repo} (${normalizedTarget.split('/').pop()})`
-		: `${params.owner}/${params.repo}`;
-
-	return {
-		owner: params.owner,
-		repo: params.repo,
-		branch,
-		targetPath: normalizedTarget,
-		commitSha,
-		suggestedProjectName,
-		files
 	};
 }

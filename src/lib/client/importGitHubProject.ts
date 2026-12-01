@@ -1,14 +1,12 @@
-import { projectRepo, type ProjectFile } from '../../lib/storage';
-import type { GitHubImportResult } from '../../lib/server/github';
+import { projectRepo, type ProjectFile } from '../storage';
+import { isTextPath, mimeTypeOf } from '../fileTypes';
+import { normalizeProjectPath } from '../paths';
+import { extractTarGz } from './tarball';
 
-function base64ToUint8Array(base64: string): Uint8Array {
-	const binary = atob(base64);
-	const bytes = new Uint8Array(binary.length);
-	for (let i = 0; i < binary.length; i++) {
-		bytes[i] = binary.charCodeAt(i);
-	}
-	return bytes;
-}
+const IMPORT_MAX_FILES = 500;
+const IMPORT_MAX_TOTAL_BYTES = 60 * 1024 * 1024; // 展開後 60 MB
+
+const decoder = new TextDecoder('utf-8', { fatal: false });
 
 export async function fetchAndCreateProjectFromGitHub(params: {
 	repo: string;
@@ -22,36 +20,51 @@ export async function fetchAndCreateProjectFromGitHub(params: {
 	if (params.path) search.set('path', params.path);
 
 	const res = await fetch(`/api/github/import?${search.toString()}`);
-	if (!res.ok) {
+	if (!res.ok || !res.body) {
 		const errBody = (await res.json().catch(() => null)) as { message?: string } | null;
 		throw new Error(errBody?.message || `インポートに失敗しました (HTTP ${res.status})`);
 	}
 
-	const data = (await res.json()) as GitHubImportResult;
-	const now = Date.now();
+	const repoName = res.headers.get('X-Import-Repo') ?? 'GitHub project';
+	const owner = res.headers.get('X-Import-Owner') ?? '';
+	const subpath = decodeURIComponent(res.headers.get('X-Import-Path') ?? '');
 
-	const initialFiles: ProjectFile[] = data.files.map((f) =>
-		f.kind === 'text'
-			? {
-					path: f.path,
-					kind: 'text',
-					content: f.content,
-					updatedAt: now
-				}
-			: {
-					path: f.path,
-					kind: 'binary',
-					content: base64ToUint8Array(f.content),
-					mimeType: f.mimeType ?? 'application/octet-stream',
-					updatedAt: now
-				}
-	);
+	const entries = await extractTarGz(res.body, {
+		stripFirstComponent: true,
+		subpath,
+		maxFiles: IMPORT_MAX_FILES,
+		maxTotalBytes: IMPORT_MAX_TOTAL_BYTES
+	});
+
+	if (entries.length === 0) {
+		throw new Error(
+			subpath ? `指定パス "${subpath}" にファイルが見つかりません。` : 'リポジトリ内にファイルがありません。'
+		);
+	}
+
+	const now = Date.now();
+	const initialFiles: ProjectFile[] = [];
+	for (const entry of entries) {
+		const path = normalizeProjectPath(entry.path);
+		if (!path) continue;
+		initialFiles.push(
+			isTextPath(path)
+				? { path, kind: 'text', content: decoder.decode(entry.data), updatedAt: now }
+				: { path, kind: 'binary', content: entry.data, mimeType: mimeTypeOf(path), updatedAt: now }
+		);
+	}
+
+	const suggestedName = subpath
+		? `${repoName} (${subpath.split('/').pop()})`
+		: owner
+			? `${owner}/${repoName}`
+			: repoName;
 
 	// projectRepo.createProject が main.typ → 最初の .typ の優先順で entryFile を自動設定する
-	const project = await projectRepo.createProject(data.suggestedProjectName, initialFiles);
+	const project = await projectRepo.createProject(suggestedName, initialFiles);
 
 	// URL で ?main=... が明示指定されていた場合のみ entryFile を上書き
-	const preferredMain = params.preferredMain?.trim();
+	const preferredMain = params.preferredMain ? normalizeProjectPath(params.preferredMain) : null;
 	if (
 		preferredMain &&
 		preferredMain !== project.entryFile &&

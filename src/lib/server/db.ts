@@ -1,8 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { decryptSecret, encryptSecret } from './crypto';
 
-const DEFAULT_LOCAL_USER_ID = 'local-user';
-
 export interface UserSettingsInfo {
 	defaultAutoPush: boolean;
 	defaultFontFamily: string | null;
@@ -52,25 +50,6 @@ export function normalizeDefaultFontFamily(raw: unknown): string | null {
 	return trimmed;
 }
 
-export async function ensureCurrentUser(): Promise<string> {
-	const now = new Date().toISOString();
-	await env.DB.prepare(
-		`INSERT OR IGNORE INTO users (id, username, avatar_url, created_at)
-     VALUES (?, ?, NULL, ?)`
-	)
-		.bind(DEFAULT_LOCAL_USER_ID, 'Local User', now)
-		.run();
-
-	await env.DB.prepare(
-		`INSERT OR IGNORE INTO user_settings (user_id, github_default_auto_push, default_font_family, updated_at)
-     VALUES (?, 0, NULL, ?)`
-	)
-		.bind(DEFAULT_LOCAL_USER_ID, now)
-		.run();
-
-	return DEFAULT_LOCAL_USER_ID;
-}
-
 export async function upsertGitHubUser(params: {
 	githubUserId: string;
 	githubUsername: string;
@@ -102,12 +81,7 @@ export async function upsertGitHubUser(params: {
 		env.DB.prepare(
 			`INSERT OR IGNORE INTO user_settings (user_id, github_default_auto_push, default_font_family, updated_at)
        VALUES (?, 0, NULL, ?)`
-		).bind(userId, now),
-		// 既存の local-user に保存されていたリンクがあれば初回ログインユーザーへ引き継ぐ
-		env.DB.prepare(`UPDATE github_links SET user_id = ? WHERE user_id = ?`).bind(
-			userId,
-			DEFAULT_LOCAL_USER_ID
-		)
+		).bind(userId, now)
 	]);
 
 	return userId;
@@ -276,6 +250,13 @@ export async function getValidGitHubAccessToken(userId: string): Promise<string>
 
 	const data = (await res.json()) as GitHubRefreshResponse;
 	if (!res.ok || !data.access_token) {
+		// refresh token は使い捨て。並行リクエストが先に更新していた場合は、そちらの結果を使う
+		const latest = await env.DB.prepare(`SELECT * FROM github_tokens WHERE user_id = ?`)
+			.bind(userId)
+			.first<GitHubTokenRow>();
+		if (latest && latest.updated_at !== row.updated_at) {
+			return decryptSecret(latest.access_token_enc, env.TOKEN_ENCRYPTION_KEY);
+		}
 		throw new Error(
 			`GitHub トークンの更新に失敗しました（${data.error_description ?? data.error ?? res.status}）。再連携してください。`
 		);

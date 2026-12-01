@@ -1,9 +1,12 @@
 import { env } from 'cloudflare:workers';
-import type { Cookies } from '@sveltejs/kit';
-import { ensureCurrentUser } from './db';
+import { error, type Cookies } from '@sveltejs/kit';
 
-export const SESSION_COOKIE_NAME = 'typlanets_session';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30日
+
+// https では __Host- プレフィックス付き（Secure / Path=/ / Domain なしを強制）の Cookie を使う。
+// ローカル開発（http）では __Host- が使えないため通常名にフォールバックする。
+const SECURE_SESSION_COOKIE = '__Host-typlanets_session';
+const INSECURE_SESSION_COOKIE = 'typlanets_session';
 
 export interface SessionUser {
 	id: string;
@@ -12,30 +15,37 @@ export interface SessionUser {
 	avatarUrl: string | null;
 }
 
+function sessionCookieName(url: URL): string {
+	return url.protocol === 'https:' ? SECURE_SESSION_COOKIE : INSECURE_SESSION_COOKIE;
+}
+
 function bytesToHex(bytes: Uint8Array): string {
 	return Array.from(bytes)
 		.map((b) => b.toString(16).padStart(2, '0'))
 		.join('');
 }
 
-async function sha256Hex(raw: string): Promise<string> {
+export async function sha256Hex(raw: string): Promise<string> {
 	const encoded = new TextEncoder().encode(raw);
 	const digest = await crypto.subtle.digest('SHA-256', encoded);
 	return bytesToHex(new Uint8Array(digest));
 }
 
-function generateRawToken(): string {
-	const buf = new Uint8Array(32);
+export function generateRandomToken(byteLength = 32): string {
+	const buf = new Uint8Array(byteLength);
 	crypto.getRandomValues(buf);
 	return bytesToHex(buf);
 }
 
-export async function createUserSession(
-	cookies: Cookies,
-	userId: string,
-	isSecure: boolean
-): Promise<void> {
-	const rawToken = generateRawToken();
+function deleteSessionCookie(cookies: Cookies, url: URL): void {
+	cookies.delete(sessionCookieName(url), {
+		path: '/',
+		secure: url.protocol === 'https:'
+	});
+}
+
+export async function createUserSession(cookies: Cookies, url: URL, userId: string): Promise<void> {
+	const rawToken = generateRandomToken();
 	const tokenHash = await sha256Hex(rawToken);
 	const now = new Date();
 	const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
@@ -46,23 +56,22 @@ export async function createUserSession(
 		.bind(tokenHash, userId, expiresAt.toISOString(), now.toISOString())
 		.run();
 
-	cookies.set(SESSION_COOKIE_NAME, rawToken, {
+	cookies.set(sessionCookieName(url), rawToken, {
 		path: '/',
 		httpOnly: true,
-		secure: isSecure,
+		secure: url.protocol === 'https:',
 		sameSite: 'lax',
 		expires: expiresAt
 	});
 }
 
-export async function getSessionUser(cookies: Cookies): Promise<SessionUser | null> {
-	const rawToken = cookies.get(SESSION_COOKIE_NAME);
+export async function getSessionUser(cookies: Cookies, url: URL): Promise<SessionUser | null> {
+	const rawToken = cookies.get(sessionCookieName(url));
 	if (!rawToken) return null;
 
 	const tokenHash = await sha256Hex(rawToken);
 	const row = await env.DB.prepare(
 		`SELECT
-       s.id AS session_id,
        s.expires_at AS expires_at,
        u.id AS user_id,
        u.github_user_id AS github_user_id,
@@ -74,7 +83,6 @@ export async function getSessionUser(cookies: Cookies): Promise<SessionUser | nu
 	)
 		.bind(tokenHash)
 		.first<{
-			session_id: string;
 			expires_at: string;
 			user_id: string;
 			github_user_id: string | null;
@@ -83,13 +91,13 @@ export async function getSessionUser(cookies: Cookies): Promise<SessionUser | nu
 		}>();
 
 	if (!row) {
-		cookies.delete(SESSION_COOKIE_NAME, { path: '/' });
+		deleteSessionCookie(cookies, url);
 		return null;
 	}
 
 	if (Date.parse(row.expires_at) <= Date.now()) {
 		await env.DB.prepare(`DELETE FROM sessions WHERE id = ?`).bind(tokenHash).run();
-		cookies.delete(SESSION_COOKIE_NAME, { path: '/' });
+		deleteSessionCookie(cookies, url);
 		return null;
 	}
 
@@ -101,20 +109,45 @@ export async function getSessionUser(cookies: Cookies): Promise<SessionUser | nu
 	};
 }
 
-export async function destroyUserSession(cookies: Cookies): Promise<void> {
-	const rawToken = cookies.get(SESSION_COOKIE_NAME);
+/** 現在のブラウザのセッションだけを破棄する（ログアウト） */
+export async function destroyUserSession(cookies: Cookies, url: URL): Promise<void> {
+	const rawToken = cookies.get(sessionCookieName(url));
 	if (rawToken) {
 		const tokenHash = await sha256Hex(rawToken);
 		await env.DB.prepare(`DELETE FROM sessions WHERE id = ?`).bind(tokenHash).run();
 	}
-	cookies.delete(SESSION_COOKIE_NAME, { path: '/' });
+	deleteSessionCookie(cookies, url);
+}
+
+/** 指定ユーザーの全セッションを破棄する（連携解除時など） */
+export async function destroyAllUserSessions(userId: string): Promise<void> {
+	await env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(userId).run();
+}
+
+/** 期限切れセッションの一括削除（Cron から呼ぶ） */
+export async function purgeExpiredSessions(): Promise<void> {
+	await env.DB.prepare(`DELETE FROM sessions WHERE expires_at < ?`)
+		.bind(new Date().toISOString())
+		.run();
 }
 
 /**
- * ログイン済みであればそのユーザー ID を返し、
- * 未ログインの場合は既存のローカルユーザー ID にフォールバックする。
+ * ログイン必須の API で使う。未ログインなら 401 を投げる。
+ * （以前の「未ログイン時は共有 local-user として扱う」フォールバックは、
+ *   訪問者同士でデータが共有されてしまうため廃止した）
  */
-export async function resolveActorUserId(locals: App.Locals): Promise<string> {
-	if (locals.user) return locals.user.id;
-	return ensureCurrentUser();
+export function requireUser(locals: App.Locals): SessionUser {
+	if (!locals.user) {
+		throw error(401, 'ログインが必要です。');
+	}
+	return locals.user;
+}
+
+/** ログイン後の戻り先として安全な相対パスだけを許可する */
+export function sanitizeReturnTo(raw: string | null | undefined): string | null {
+	if (!raw) return null;
+	if (!raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\')) return null;
+	if (/[\r\n]/.test(raw)) return null;
+	if (raw.startsWith('/api/')) return null;
+	return raw;
 }

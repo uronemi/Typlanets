@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers';
-import { error } from '@sveltejs/kit';
+import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import {
 	buildArtifactPageKey,
@@ -8,43 +8,34 @@ import {
 	SAFE_SVG_RESPONSE_HEADERS
 } from '../../../../../../lib/server/artifacts';
 
-function getBindings(platform: App.Platform | undefined) {
-	const workerEnv = env as Partial<App.Platform['env']>;
-	return {
-		db: workerEnv.DB ?? platform?.env?.DB,
-		bucket: workerEnv.BUCKET ?? platform?.env?.BUCKET
-	};
-}
 
 /**
  * GET /api/artifacts/[slug]/page/[num]
  * R2 から指定ページの SVG を配信する
  */
-export const GET: RequestHandler = async ({ params, platform }) => {
+export const GET: RequestHandler = async ({ params }) => {
 	if (!/^[1-9]\d*$/.test(params.num)) {
-		throw error(400, 'Invalid page number');
+		return json({ error: 'Invalid page number' }, { status: 400 });
 	}
 	const pageNum = Number.parseInt(params.num, 10);
 
-	const { db, bucket } = getBindings(platform);
-	if (!db || !bucket) {
-		throw error(500, 'Storage bindings are unavailable');
-	}
+	const db = env.DB;
+	const bucket = env.BUCKET;
 
 	const row = await getPublishedArtifactBySlug(db, params.slug);
 	if (!row) {
-		throw error(404, 'Artifact not found');
+		return json({ error: 'Artifact not found' }, { status: 404 });
 	}
 	if (isArtifactExpired(row.expires_at)) {
-		throw error(410, 'This shared link has expired');
+		return json({ error: 'This shared link has expired' }, { status: 410 });
 	}
 	if (pageNum > row.page_count) {
-		throw error(404, 'Page out of range');
+		return json({ error: 'Page out of range' }, { status: 404 });
 	}
 
 	const object = await bucket.get(buildArtifactPageKey(row.r2_prefix, pageNum));
 	if (!object) {
-		throw error(404, 'Page asset not found');
+		return json({ error: 'Page asset not found' }, { status: 404 });
 	}
 
 	const headers = new Headers(SAFE_SVG_RESPONSE_HEADERS);
