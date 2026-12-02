@@ -5,7 +5,9 @@
 	import {
 		ArrowDownUp,
 		ChevronDown,
+		Download,
 		Ellipsis,
+		FileArchive,
 		FileText,
 		FileUp,
 		FolderUp,
@@ -28,7 +30,7 @@
 	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
 	import { toast } from '#lib/ui/toast.svelte.ts';
 	import { projectRepo, type EditorMode, type ProjectFile, type ProjectSummary } from '#lib/storage/index.ts';
-	import { buildDefaultMainTyp } from '#lib/fontCatalog.ts';
+	import { templatesFor } from '#lib/templates.ts';
 	import { session } from '#lib/client/session.svelte.ts';
 	import { preferences } from '#lib/client/preferences.svelte.ts';
 	import { fetchAndCreateProjectFromGitHub } from '#lib/client/importGitHubProject.ts';
@@ -42,6 +44,8 @@
 	} from '#lib/client/github.ts';
 	import { browserFileToProjectFile } from '#lib/preloadFiles.ts';
 	import { normalizeProjectPath } from '#lib/paths.ts';
+	import { buildProjectZip, buildProjectsZip, parseProjectZip, safeFileName } from '#lib/client/projectZip.ts';
+	import { downloadBytes } from '#lib/client/download.ts';
 	import GitHubLinkDialog from '#lib/components/GitHubLinkDialog.svelte';
 	import PushConflictDialog from '#lib/components/PushConflictDialog.svelte';
 
@@ -58,6 +62,7 @@
 	let createOpen = $state(false);
 	let createName = $state('');
 	let createMode = $state<EditorMode>('pdf');
+	let createTemplateId = $state('blank');
 	let creating = $state(false);
 
 	let importOpen = $state(false);
@@ -71,6 +76,7 @@
 
 	let fileInput = $state<HTMLInputElement>();
 	let folderInput = $state<HTMLInputElement>();
+	let zipInput = $state<HTMLInputElement>();
 
 	const visible = $derived.by(() => {
 		const q = query.trim().toLowerCase();
@@ -138,14 +144,16 @@
 
 	/* ---------------- 作成・インポート ---------------- */
 
-	function slidesTemplate(font: string | null): string {
-		const fontLine = buildDefaultMainTyp(font).split('\n')[0];
-		return `${fontLine}\n#set text(size: 24pt)\n\n= スライド 1\n\nここに内容を書きます。\n\n#pagebreak()\n\n= スライド 2\n\n- 箇条書き\n- もう一つ`;
+	const createTemplates = $derived(templatesFor(createMode));
+
+	function setCreateMode(mode: EditorMode) {
+		createMode = mode;
+		createTemplateId = templatesFor(mode)[0].id;
 	}
 
-	function openCreate() {
+	function openCreate(mode: EditorMode = 'pdf') {
 		createName = '';
-		createMode = 'pdf';
+		setCreateMode(mode);
 		createOpen = true;
 	}
 
@@ -154,12 +162,11 @@
 		if (creating) return;
 		creating = true;
 		try {
-			const font = preferences.defaultFontFamily;
-			const content = createMode === 'slide' ? slidesTemplate(font) : buildDefaultMainTyp(font);
+			const template = createTemplates.find((t) => t.id === createTemplateId) ?? createTemplates[0];
 			const created = await projectRepo.createProject(
 				createName.trim() || '無題のプロジェクト',
-				[{ path: 'main.typ', kind: 'text', content, updatedAt: Date.now() }],
-				{ mode: createMode }
+				template.files(preferences.defaultFontFamily),
+				{ mode: template.mode, slideAspect: template.slideAspect, entryFile: 'main.typ' }
 			);
 			requestPersistence();
 			await goto(`/editor/${created.id}`);
@@ -226,9 +233,64 @@
 		}
 	}
 
+	async function importZip(e: Event) {
+		const input = e.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file) return;
+		try {
+			const imported = parseProjectZip(new Uint8Array(await file.arrayBuffer()), file.name.replace(/\.zip$/i, ''));
+			const created = [];
+			for (const p of imported) {
+				created.push(
+					await projectRepo.createProject(p.name, p.files, {
+						mode: p.mode,
+						slideAspect: p.slideAspect,
+						entryFile: p.entryFile,
+						preloadFiles: p.preloadFiles
+					})
+				);
+			}
+			requestPersistence();
+			if (created.length === 1) {
+				await goto(`/editor/${created[0].id}`);
+			} else {
+				await refresh();
+				toast.success(`${created.length} 件のプロジェクトを読み込みました。`);
+			}
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : 'zip を読み込めませんでした。');
+		}
+	}
+
+	async function exportZip(p: ProjectSummary) {
+		const full = await projectRepo.getProject(p.id);
+		if (!full) return;
+		downloadBytes(buildProjectZip(full), `${safeFileName(full.name)}.zip`, 'application/zip');
+	}
+
+	let exportingAll = $state(false);
+
+	async function exportAll() {
+		if (exportingAll) return;
+		exportingAll = true;
+		try {
+			const all = (await Promise.all(projects.map((p) => projectRepo.getProject(p.id)))).filter((p) => p !== null);
+			if (all.length === 0) return;
+			const date = new Date().toLocaleDateString('sv-SE'); // YYYY-MM-DD
+			downloadBytes(buildProjectsZip(all), `typlanets-backup-${date}.zip`, 'application/zip');
+			toast.success(`${all.length} 件のプロジェクトを書き出しました。`);
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : '書き出しに失敗しました。');
+		} finally {
+			exportingAll = false;
+		}
+	}
+
 	const importMenu: MenuItem[] = [
 		{ label: '.typ ファイルを開く', icon: FileUp, onSelect: () => fileInput?.click() },
 		{ label: 'フォルダを開く', icon: FolderUp, onSelect: () => folderInput?.click() },
+		{ label: 'zip から読み込む', icon: FileArchive, onSelect: () => zipInput?.click() },
 		{
 			label: 'GitHub リポジトリから',
 			icon: Github,
@@ -303,7 +365,10 @@
 
 	function menuFor(p: ProjectSummary): MenuItem[] {
 		const link = links[p.id];
-		const items: MenuItem[] = [{ label: '名前を変更', icon: Pencil, onSelect: () => rename(p) }];
+		const items: MenuItem[] = [
+			{ label: '名前を変更', icon: Pencil, onSelect: () => rename(p) },
+			{ label: 'zip で書き出し', icon: Download, onSelect: () => exportZip(p) }
+		];
 		if (session.state.authenticated) {
 			if (link) items.push({ label: 'GitHub に Push', icon: Upload, onSelect: () => push(p) });
 			items.push({
@@ -330,6 +395,7 @@
 
 <input bind:this={fileInput} type="file" accept=".typ,.txt" hidden onchange={openTypFile} />
 <input bind:this={folderInput} type="file" webkitdirectory multiple hidden onchange={openFolder} />
+<input bind:this={zipInput} type="file" accept=".zip,application/zip" hidden onchange={importZip} />
 
 <div class="page">
 	{#if authError}
@@ -354,6 +420,14 @@
 	<div class="head">
 		<h1>プロジェクト</h1>
 		<div class="head-actions">
+			{#if projects.length > 0}
+				<IconButton
+					icon={Download}
+					label="すべてのプロジェクトを zip で書き出す（バックアップ）"
+					onclick={exportAll}
+					disabled={exportingAll}
+				/>
+			{/if}
 			<Menu items={importMenu} label="読み込む">
 				{#snippet trigger(props)}
 					<button type="button" class="import-btn" {...props}>
@@ -361,7 +435,7 @@
 					</button>
 				{/snippet}
 			</Menu>
-			<Button variant="primary" icon={Plus} onclick={openCreate}>新規プロジェクト</Button>
+			<Button variant="primary" icon={Plus} onclick={() => openCreate()}>新規プロジェクト</Button>
 		</div>
 	</div>
 
@@ -378,7 +452,7 @@
 			<h2>最初のプロジェクトを作りましょう</h2>
 			<p class="muted">ドキュメントでもスライドでも、テンプレートからすぐに書き始められます。</p>
 			<div class="empty-actions">
-				<Button variant="primary" icon={Plus} onclick={openCreate}>新規プロジェクト</Button>
+				<Button variant="primary" icon={Plus} onclick={() => openCreate()}>新規プロジェクト</Button>
 				<Button icon={FileUp} onclick={() => fileInput?.click()}>.typ ファイルを開く</Button>
 			</div>
 		</div>
@@ -455,7 +529,7 @@
 	{/if}
 </div>
 
-<Modal open={createOpen} title="新規プロジェクト" size="sm" onClose={() => (createOpen = false)}>
+<Modal open={createOpen} title="新規プロジェクト" size="md" onClose={() => (createOpen = false)}>
 	<form id="create-form" class="form" onsubmit={create}>
 		<label class="field">
 			<span class="field-label">プロジェクト名</span>
@@ -467,17 +541,29 @@
 			<SegmentedControl
 				label="プロジェクトの種類"
 				value={createMode}
-				onChange={(v) => (createMode = v)}
+				onChange={setCreateMode}
 				options={[
 					{ value: 'pdf', label: 'ドキュメント', icon: FileText },
 					{ value: 'slide', label: 'スライド', icon: Presentation }
 				]}
 			/>
 			<span class="field-hint">
-				{createMode === 'slide' ? '#pagebreak() で区切ったスライドをカード形式で編集できます。' : 'レポートや論文などのドキュメントです。'}
+				{createMode === 'slide' ? 'スライドをカード形式で編集できます。' : 'レポートや論文などのドキュメントです。'}
 				あとから切り替えることもできます。
 			</span>
 		</div>
+		<fieldset class="field templates">
+			<legend class="field-label">テンプレート</legend>
+			<div class="template-grid">
+				{#each createTemplates as t (t.id)}
+					<label class="template" class:selected={createTemplateId === t.id}>
+						<input type="radio" name="template" value={t.id} bind:group={createTemplateId} />
+						<span class="template-name">{t.label}</span>
+						<span class="template-desc">{t.description}</span>
+					</label>
+				{/each}
+			</div>
+		</fieldset>
 	</form>
 	{#snippet footer()}
 		<Button onclick={() => (createOpen = false)}>キャンセル</Button>
@@ -908,5 +994,61 @@
 
 	.form .input {
 		width: 100%;
+	}
+
+	.templates {
+		margin: 0;
+		padding: 0;
+		border: none;
+		min-width: 0;
+	}
+
+	.template-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+		gap: 8px;
+	}
+
+	.template {
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		padding: 10px 12px;
+		border: 1px solid var(--border);
+		border-radius: var(--radius);
+		background: var(--surface);
+		cursor: pointer;
+		transition: border-color 0.12s, background 0.12s;
+	}
+
+	.template:hover {
+		border-color: var(--border-strong);
+	}
+
+	.template.selected {
+		border-color: var(--accent);
+		background: var(--accent-soft);
+		box-shadow: 0 0 0 1px var(--accent);
+	}
+
+	.template:has(input:focus-visible) {
+		box-shadow: var(--focus-ring);
+	}
+
+	.template input {
+		position: absolute;
+		opacity: 0;
+		pointer-events: none;
+	}
+
+	.template-name {
+		font-weight: 600;
+	}
+
+	.template-desc {
+		color: var(--text-muted);
+		font-size: var(--fs-xs);
+		line-height: 1.5;
 	}
 </style>

@@ -1,5 +1,5 @@
 import { openCachedDb } from './idb';
-import type { EditorMode, Project, ProjectFile, ProjectRepository, ProjectSummary } from './types';
+import type { CreateProjectOptions, EditorMode, Project, ProjectFile, ProjectRepository, ProjectSummary } from './types';
 
 const DB_NAME = 'typst-editor-projects';
 const DB_VERSION = 1;
@@ -76,7 +76,7 @@ export const indexedDbRepo: ProjectRepository = {
   async createProject(
     name: string,
     initialFiles?: ProjectFile[],
-    options?: { mode?: EditorMode }
+    options?: CreateProjectOptions
   ): Promise<Project> {
     const now = Date.now();
     const files: ProjectFile[] =
@@ -85,6 +85,7 @@ export const indexedDbRepo: ProjectRepository = {
         : [{ path: 'main.typ', kind: 'text', content: DEFAULT_MAIN_TYP, updatedAt: now }];
 
     const entry =
+      (options?.entryFile && files.some((f) => f.path === options.entryFile) ? options.entryFile : undefined) ??
       files.find((f) => f.kind === 'text' && f.path === 'main.typ')?.path ??
       files.find((f) => f.kind === 'text' && f.path.endsWith('.typ'))?.path ??
       files[0].path;
@@ -95,6 +96,8 @@ export const indexedDbRepo: ProjectRepository = {
       entryFile: entry,
       files,
       mode: options?.mode ?? 'pdf',
+      slideAspect: options?.slideAspect,
+      preloadFiles: options?.preloadFiles ?? [],
       createdAt: now,
       updatedAt: now
     };

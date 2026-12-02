@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { downloadBlob } from '#lib/client/download.ts';
 	import {
 		ChevronRight,
 		Download,
@@ -220,12 +221,7 @@
 			file.kind === 'text'
 				? new Blob([content as string], { type: 'text/plain;charset=utf-8' })
 				: new Blob([new Uint8Array(file.content)], { type: file.mimeType });
-		const url = URL.createObjectURL(blob);
-		const a = document.createElement('a');
-		a.href = url;
-		a.download = basename(ref.path);
-		a.click();
-		setTimeout(() => URL.revokeObjectURL(url), 1000);
+		downloadBlob(blob, basename(ref.path));
 	}
 
 	function fileMenu(scope: FileScope, file: ProjectFile): MenuItem[] {

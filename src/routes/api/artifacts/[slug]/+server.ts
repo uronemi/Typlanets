@@ -48,7 +48,8 @@ export const GET: RequestHandler = async ({ params }) => {
 		{ artifact: detail },
 		{
 			headers: {
-				'Cache-Control': 'public, max-age=60'
+				// 発行し直すとページ数・寸法・更新日時が変わる。古い情報を使うと画像と枠がずれるので、毎回確かめる
+				'Cache-Control': 'no-cache'
 			}
 		}
 	);

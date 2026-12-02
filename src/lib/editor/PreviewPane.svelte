@@ -7,6 +7,7 @@
 		Copy,
 		Minus,
 		Plus,
+		Presentation,
 		TriangleAlert,
 	} from '@lucide/svelte';
 	import IconButton from '#lib/ui/IconButton.svelte';
@@ -14,6 +15,7 @@
 	import Spinner from '#lib/ui/Spinner.svelte';
 	import { toast } from '#lib/ui/toast.svelte.ts';
 	import SvgView from './SvgView.svelte';
+	import SlideShow from '#lib/components/SlideShow.svelte';
 	import type { Diagnostic } from '#lib/compiler.ts';
 	import type { SlideAspect } from '#lib/slideParser.ts';
 
@@ -57,6 +59,13 @@
 
 	let zoom = $state(typeof localStorage === 'undefined' ? 100 : readZoom());
 	let diagOpen = $state(true);
+	let presenting = $state(false);
+
+	/** ページ SVG の viewBox から縦横比を読む */
+	function ratioOf(pageSvg: string | undefined): number {
+		const m = pageSvg?.match(/<svg[^>]*\sviewBox=["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/);
+		return m ? Number(m[1]) / Number(m[2]) : aspect === '4:3' ? 4 / 3 : 16 / 9;
+	}
 
 	function setZoom(next: number) {
 		zoom = next;
@@ -124,6 +133,13 @@
 					size="sm"
 					disabled={safeIndex >= pageCount - 1}
 					onclick={() => onSlideIndexChange(safeIndex + 1)}
+				/>
+				<IconButton
+					icon={Presentation}
+					label="このスライドからプレゼン"
+					size="sm"
+					disabled={pageCount === 0}
+					onclick={() => (presenting = true)}
 				/>
 			</div>
 			<SegmentedControl
@@ -240,6 +256,20 @@
 		</section>
 	{/if}
 </div>
+
+{#if presenting && pageCount > 0}
+	<SlideShow
+		count={pageCount}
+		index={safeIndex}
+		onIndexChange={onSlideIndexChange}
+		aspect={(i) => ratioOf(slidePages[i])}
+		onExit={() => (presenting = false)}
+	>
+		{#snippet page(i)}
+			<SvgView svg={slidePages[i]} />
+		{/snippet}
+	</SlideShow>
+{/if}
 
 <style>
 	.preview-pane {

@@ -156,6 +156,7 @@
 						compact
 						label={isRaw ? '共通設定のコード' : `スライド ${slideNumber(idx)} のコード`}
 						value={card.content}
+						completion={() => session.completionData(session.entryFile)}
 						onchange={(v) => session.updateCard(card.id, v)}
 					/>
 				</div>

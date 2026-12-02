@@ -4,12 +4,12 @@
 		ChevronRight,
 		Download,
 		LayoutGrid,
-		Maximize,
-		Minimize,
 		Minus,
-		Plus
+		Plus,
+		Presentation
 	} from '@lucide/svelte';
 	import Logo from '#lib/components/Logo.svelte';
+	import SlideShow from '#lib/components/SlideShow.svelte';
 	import IconButton from '#lib/ui/IconButton.svelte';
 	import type { PageData } from './$types';
 
@@ -19,9 +19,8 @@
 	const pages = $derived(artifact.pages);
 	const isSlide = $derived(artifact.mode === 'slide');
 
-	let root = $state<HTMLDivElement | null>(null);
 	let currentIndex = $state(0);
-	let isFullscreen = $state(false);
+	let presenting = $state(false);
 	let zoom = $state(100);
 	let showThumbs = $state(false);
 	let touchStartX = 0;
@@ -29,6 +28,8 @@
 	const safeIndex = $derived(pages.length > 0 ? Math.min(Math.max(0, currentIndex), pages.length - 1) : 0);
 	const currentPage = $derived(pages[safeIndex] ?? { page: 1, width: 841.89, height: 595.28 });
 	const encodedSlug = $derived(encodeURIComponent(artifact.slug));
+	// ページ画像と PDF はブラウザにキャッシュされるので、発行し直したら URL を変えて新しいものを取得させる
+	const version = $derived(`v=${Date.parse(artifact.updatedAt) || 0}`);
 
 	$effect(() => {
 		void artifact.slug;
@@ -43,25 +44,20 @@
 	});
 
 	function pageUrl(num: number): string {
-		return `/api/artifacts/${encodedSlug}/page/${num}`;
+		return `/api/artifacts/${encodedSlug}/page/${num}?${version}`;
 	}
 
 	function go(index: number) {
 		currentIndex = Math.max(0, Math.min(pages.length - 1, index));
 	}
 
-	async function toggleFullscreen() {
-		if (!root) return;
-		try {
-			if (document.fullscreenElement) await document.exitFullscreen();
-			else await root.requestFullscreen();
-		} catch {
-			// ブラウザのポリシーで拒否された場合は何もしない
-		}
+	function preload(index: number) {
+		const p = pages[index];
+		if (p) new Image().src = pageUrl(p.page);
 	}
 
 	function onKeydown(e: KeyboardEvent) {
-		if (!isSlide || e.ctrlKey || e.metaKey || e.altKey) return;
+		if (!isSlide || presenting || e.ctrlKey || e.metaKey || e.altKey) return;
 		const t = e.target as HTMLElement | null;
 		if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
 		const actions: Record<string, () => void> = {
@@ -74,8 +70,8 @@
 			PageUp: () => go(safeIndex - 1),
 			Home: () => go(0),
 			End: () => go(pages.length - 1),
-			f: toggleFullscreen,
-			F: toggleFullscreen
+			f: () => (presenting = true),
+			F: () => (presenting = true)
 		};
 		const action = actions[e.key];
 		if (action) {
@@ -107,9 +103,7 @@
 </svelte:head>
 
 <svelte:window onkeydown={onKeydown} />
-<svelte:document onfullscreenchange={() => (isFullscreen = Boolean(document.fullscreenElement))} />
-
-<div class="viewer" class:fullscreen={isFullscreen} bind:this={root}>
+<div class="viewer">
 	<header class="bar">
 		<div class="title-block">
 			<h1 title={artifact.title}>{artifact.title}</h1>
@@ -128,12 +122,7 @@
 					active={showThumbs}
 					onclick={() => (showThumbs = !showThumbs)}
 				/>
-				<IconButton
-					icon={isFullscreen ? Minimize : Maximize}
-					label={isFullscreen ? '全画面を終了 (F)' : '全画面表示 (F)'}
-					tone="on-sky"
-					onclick={toggleFullscreen}
-				/>
+				<IconButton icon={Presentation} label="プレゼン（全画面） (F)" tone="on-sky" onclick={() => (presenting = true)} />
 			{:else}
 				<div class="zoom">
 					<IconButton icon={Minus} label="縮小" tone="on-sky" size="sm" disabled={zoom <= 50} onclick={() => (zoom = Math.max(50, zoom - 25))} />
@@ -142,7 +131,7 @@
 				</div>
 			{/if}
 			{#if artifact.allowPdfDownload}
-				<a class="download" href="/api/artifacts/{encodedSlug}/pdf" download>
+				<a class="download" href="/api/artifacts/{encodedSlug}/pdf?{version}" download>
 					<Download size={14} aria-hidden={true} /><span>PDF</span>
 				</a>
 			{/if}
@@ -150,12 +139,12 @@
 	</header>
 
 	{#if isSlide}
-		<div class="slide-area">
+		<div class="slide-area" style:--ratio={currentPage.width / currentPage.height}>
 			<div class="stage" role="group" aria-label="スライド（左右にスワイプしてページ送り）" ontouchstart={onTouchStart} ontouchend={onTouchEnd}>
 				<button type="button" class="edge prev" aria-label="前のページ" disabled={safeIndex <= 0} onclick={() => go(safeIndex - 1)}>
 					<ChevronLeft size={28} aria-hidden={true} />
 				</button>
-				<div class="frame" style:aspect-ratio="{currentPage.width} / {currentPage.height}">
+				<div class="frame">
 					<img src={pageUrl(currentPage.page)} alt="{artifact.title}（{currentPage.page} / {pages.length} ページ）" />
 				</div>
 				<button
@@ -214,12 +203,26 @@
 		</div>
 	{/if}
 
-	{#if !isFullscreen}
-		<footer class="foot">
-			<a href="/" class="made-with"><Logo size={14} wordmark={false} /> Typlanets で作成</a>
-		</footer>
-	{/if}
+	<footer class="foot">
+		<a href="/" class="made-with"><Logo size={14} wordmark={false} /> Typlanets で作成</a>
+	</footer>
 </div>
+
+{#if presenting && isSlide && pages.length > 0}
+	<SlideShow
+		count={pages.length}
+		index={safeIndex}
+		onIndexChange={go}
+		aspect={(i) => (pages[i] ? pages[i].width / pages[i].height : 16 / 9)}
+		{preload}
+		label={artifact.title}
+		onExit={() => (presenting = false)}
+	>
+		{#snippet page(i)}
+			<img src={pageUrl(pages[i].page)} alt="{artifact.title}（{i + 1} / {pages.length} ページ）" />
+		{/snippet}
+	</SlideShow>
+{/if}
 
 <style>
 	.viewer {
@@ -227,10 +230,6 @@
 		display: flex;
 		flex-direction: column;
 		background: var(--paper-bg);
-	}
-
-	.viewer.fullscreen {
-		background: #05081a;
 	}
 
 	.bar {
@@ -324,18 +323,14 @@
 		min-height: 0;
 	}
 
+	/* ページの縦横比のまま、画面に収まる大きさにする（16:9 以外のスライドで余白が出ないように） */
 	.frame {
-		width: min(100%, calc((100dvh - 200px) * 16 / 9), 1280px);
-		max-height: calc(100dvh - 200px);
+		width: min(100%, calc((100dvh - 200px) * var(--ratio)), 1280px);
+		aspect-ratio: var(--ratio);
 		background: #fff;
 		box-shadow:
 			0 1px 3px rgba(10, 18, 48, 0.12),
 			0 12px 40px rgba(10, 18, 48, 0.16);
-	}
-
-	.fullscreen .frame {
-		width: min(100%, calc((100dvh - 120px) * 16 / 9));
-		max-height: calc(100dvh - 120px);
 	}
 
 	.frame img,
@@ -393,7 +388,7 @@
 	}
 
 	.progress {
-		width: min(100%, 1280px);
+		width: min(100%, calc((100dvh - 200px) * var(--ratio)), 1280px);
 		height: 2px;
 		border-radius: 1px;
 		background: var(--border);
@@ -410,10 +405,6 @@
 		color: var(--text-muted);
 		font-size: var(--fs-sm);
 		font-variant-numeric: tabular-nums;
-	}
-
-	.fullscreen .counter {
-		color: rgba(255, 255, 255, 0.6);
 	}
 
 	.thumbs {

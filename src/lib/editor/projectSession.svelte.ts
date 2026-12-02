@@ -10,6 +10,8 @@ import {
 	type SlideAspect
 } from '../slideParser';
 import type { PublishArtifactResult } from '../client/publishArtifact';
+import { listGlobalPreloadFiles } from '../preloadFiles';
+import { collectLabels, type CompletionData } from './completion';
 
 export type FileScope = 'files' | 'preload';
 export interface FileRef {
@@ -96,6 +98,36 @@ export class ProjectSession {
 				? { ...f, content: this.source, updatedAt: Date.now() }
 				: f
 		);
+	}
+
+	/** 検索・補完用: 編集中の内容を反映したテキストファイルの一覧（通常ファイル → プリロードの順） */
+	textFiles(): { scope: FileScope; path: string; content: string }[] {
+		const out: { scope: FileScope; path: string; content: string }[] = [];
+		for (const scope of ['files', 'preload'] as const) {
+			for (const f of this.withSource(scope)) {
+				if (f.kind === 'text') out.push({ scope, path: f.path, content: f.content });
+			}
+		}
+		return out;
+	}
+
+	/** 共通テンプレート（全プロジェクト共通のプリロード）のパス。補完に使う */
+	globalPreloadPaths = $state<string[]>([]);
+
+	async refreshGlobalPreloadPaths(): Promise<void> {
+		try {
+			this.globalPreloadPaths = (await listGlobalPreloadFiles()).map((f) => f.path);
+		} catch {
+			this.globalPreloadPaths = [];
+		}
+	}
+
+	/** 補完用のデータ（currentPath は補完しているファイル） */
+	completionData(currentPath: string = this.active.path): CompletionData {
+		const texts = this.textFiles();
+		const paths = [...this.list('files'), ...this.list('preload')].map((f) => f.path).concat(this.globalPreloadPaths);
+		const labels = texts.flatMap((f) => collectLabels(f.content).map((name) => ({ name, path: f.path })));
+		return { currentPath, paths, labels };
 	}
 
 	compileInput(): CompileInput {
@@ -198,6 +230,34 @@ export class ProjectSession {
 			this.commitSource();
 			this.savePromise = this.persist();
 		}, SAVE_DEBOUNCE_MS);
+	}
+
+	/**
+	 * 複数のテキストファイルの内容をまとめて書き換えて保存する（プロジェクト内の置換）。
+	 * 開いているファイルが含まれていれば、エディタの内容も更新する。
+	 */
+	async replaceInFiles(edits: { scope: FileScope; path: string; content: string }[]): Promise<void> {
+		const p = this.project;
+		if (!p || edits.length === 0) return;
+		this.commitSource();
+		const now = Date.now();
+		const apply = (scope: FileScope, list: ProjectFile[]) =>
+			list.map((f) => {
+				const edit = edits.find((e) => e.scope === scope && e.path === f.path);
+				return edit && f.kind === 'text' && f.content !== edit.content ? { ...f, content: edit.content, updatedAt: now } : f;
+			});
+		const current = this.project!;
+		const files = apply('files', current.files);
+		const preloadFiles = apply('preload', current.preloadFiles ?? []);
+		this.project = { ...current, files, preloadFiles };
+		if (files.some((f, i) => f !== current.files[i])) this.bumpGeneration();
+
+		const activeEdit = edits.find((e) => e.scope === this.active.scope && e.path === this.active.path);
+		if (activeEdit) {
+			this.source = activeEdit.content;
+			if (this.mode === 'slide' && this.slideView === 'cards') this.rebuildDeck();
+		}
+		await this.saveNow();
 	}
 
 	/** 構造変更（ファイル追加・削除など）を即保存する */

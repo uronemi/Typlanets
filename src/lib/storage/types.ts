@@ -39,6 +39,14 @@ export interface Project {
   updatedAt: number;
 }
 
+export interface CreateProjectOptions {
+  mode?: EditorMode;
+  slideAspect?: Project['slideAspect'];
+  /** 省略時は main.typ → 最初の .typ → 先頭ファイルの順に決める */
+  entryFile?: string;
+  preloadFiles?: ProjectFile[];
+}
+
 export interface ProjectSummary {
   id: string;
   name: string;
@@ -57,7 +65,7 @@ export interface ProjectRepository {
   createProject(
     name: string,
     initialFiles?: ProjectFile[],
-    options?: { mode?: EditorMode }
+    options?: CreateProjectOptions
   ): Promise<Project>;
   saveProject(project: Project): Promise<void>;
   renameProject(id: string, name: string): Promise<void>;

@@ -9,12 +9,14 @@
   import { typst_lezer, typstLezerLinter } from 'codemirror-lang-typst/lezer';
   import { onMount } from 'svelte';
   import type { Diagnostic } from './compiler';
+  import { projectCompletionSource, type CompletionData } from './editor/completion';
 
   let {
     value = $bindable(''),
     diagnostics = [],
     compact = false,
     label = 'Typst ソースコード',
+    completion,
     onchange
   }: {
     value?: string;
@@ -22,8 +24,15 @@
     /** スライドカード内などの小さな埋め込み用（行番号や折りたたみを省く） */
     compact?: boolean;
     label?: string;
+    /** プロジェクトのファイルパス・ラベルの補完に使うデータ（省略時は組み込みの補完のみ） */
+    completion?: () => CompletionData | null;
     onchange?: (value: string) => void;
   } = $props();
+
+  // 組み込みの補完と並べて使う（autocompletion の override は使わない）
+  // 補完ソースは同じ関数を使い続ける（呼ぶたびに作り直すと、別のソースとみなされて結果が捨てられる）
+  const projectSource = projectCompletionSource(() => completion?.() ?? null);
+  const projectCompletion = EditorState.languageData.of(() => [{ autocomplete: projectSource }]);
 
   let host: HTMLDivElement;
   let view = $state.raw<EditorView | undefined>(undefined);
@@ -148,6 +157,7 @@
           basicSetup,
           theme,
           ...createTypstSupport(),
+          projectCompletion,
           compact ? [] : lintGutter(),
           compact ? EditorView.theme({ '.cm-gutters': { display: 'none' } }) : [],
           EditorView.lineWrapping,
@@ -188,13 +198,15 @@
   });
 
   /** 診断パネルなどから該当位置へ移動する */
-  export function jumpTo(lineNumber: number, column = 1) {
+  /** 指定位置へ移動する。length を渡すとその範囲を選択する（検索結果など） */
+  export function jumpTo(lineNumber: number, column = 1, length = 0) {
     if (!view) return;
     const doc = view.state.doc;
     const line = doc.line(Math.min(Math.max(1, lineNumber), doc.lines));
     const pos = Math.min(line.from + Math.max(0, column - 1), line.to);
+    const head = Math.min(pos + Math.max(0, length), doc.length);
     view.dispatch({
-      selection: { anchor: pos },
+      selection: { anchor: pos, head },
       effects: EditorView.scrollIntoView(pos, { y: 'center' })
     });
     view.focus();

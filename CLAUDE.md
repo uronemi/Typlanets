@@ -43,6 +43,11 @@ Local secrets live in `.dev.vars` (gitignored): `GITHUB_CLIENT_ID`, `GITHUB_CLIE
   - Components: `EditorHeader`, `FileTree`, `SlideCardList`, `PreviewPane`, `GitHubPanel`.
 - **Slides** (`src/lib/slideParser.ts`): `serializeSlides(parseSlides(src)) === src` always holds (every char is in a card's `leadingDelimiter`/`content` or `deck.trailing`). After structural edits call `normalizeDeck()` to fix `#pagebreak()` placement. Covered by `slideParser.test.ts`.
 - `src/lib/paths.ts` `normalizeProjectPath` is the single validator for user-entered paths (rejects `..`, control chars).
+- `client/projectZip.ts` (fflate): zip backup/restore. Files at their own paths + `.typlanets.json` manifest + `.typlanets/preload/`; export-all = one folder per project. `publishedArtifact` is never exported.
+- `templates.ts`: new-project templates (no `@preview` deps; first line comes from `buildDefaultMainTyp`).
+- Editor extras: `editor/completion.ts` adds a project-aware CodeMirror completion source (file paths in `#image("…")`/`#import`, labels from other files) via `EditorState.languageData` — the source function must be created once, not per call. `editor/projectSearch.ts` + `ProjectSearch.svelte` (sidebar tab, Ctrl+Shift+F) use `ProjectSession.textFiles()` / `replaceInFiles()`.
+- `components/SlideShow.svelte`: fullscreen presentation shared by `PreviewPane` (SvgView pages) and `/v/[slug]` (img pages).
+- `src/service-worker.ts` (uses `$app/manifest`): precaches build files + `/` + an editor shell (`/editor/[id]` is `ssr = false`), cache-first for `/wasm`, `/fonts`, `/api/packages/preview`, public `/api/fonts/<id>/<file>`; no `skipWaiting`. Not active under `npm run dev` — test with `npm run build && npx wrangler dev`.
 - Shared client modules: `client/session.svelte.ts` (login state, login URL with `return_to`), `client/github.ts` (link API, `pushProject`, git blob SHA), `client/preferences.svelte.ts` (default font; localStorage when logged out), `client/tarball.ts` (GitHub import tar.gz parsing).
 
 ### Server (Cloudflare Worker)

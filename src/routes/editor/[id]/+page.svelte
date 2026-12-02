@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
 	import { beforeNavigate, goto } from '$app/navigation';
-	import { Code, Copy, Download, Ellipsis, Eye, FileUp, LayoutList, House } from '@lucide/svelte';
+	import { Code, Copy, Download, Ellipsis, Eye, FileUp, Files, LayoutList, House, Search } from '@lucide/svelte';
 	import Editor from '#lib/Editor.svelte';
 	import Button from '#lib/ui/Button.svelte';
 	import Modal from '#lib/ui/Modal.svelte';
@@ -17,12 +17,15 @@
 	import EditorHeader from '#lib/editor/EditorHeader.svelte';
 	import FileTree from '#lib/editor/FileTree.svelte';
 	import SlideCardList from '#lib/editor/SlideCardList.svelte';
+	import ProjectSearch from '#lib/editor/ProjectSearch.svelte';
+	import type { FileScope } from '#lib/editor/projectSession.svelte.ts';
 	import PreviewPane from '#lib/editor/PreviewPane.svelte';
 	import FontManager from '#lib/components/FontManager.svelte';
 	import PublishDialog from '#lib/components/PublishDialog.svelte';
 	import PushConflictDialog from '#lib/components/PushConflictDialog.svelte';
 	import GitHubLinkDialog from '#lib/components/GitHubLinkDialog.svelte';
 	import { basename } from '#lib/paths.ts';
+	import { downloadBlob } from '#lib/client/download.ts';
 	import { isImagePath } from '#lib/fileTypes.ts';
 
 	let { data }: { data: { id: string } } = $props();
@@ -41,7 +44,9 @@
 	let mobileView = $state<'code' | 'preview'>('code');
 	let isNarrow = $state(false);
 	let workspace = $state<HTMLDivElement>();
-	let codeEditor = $state<{ jumpTo: (line: number, col?: number) => void }>();
+	let codeEditor = $state<{ jumpTo: (line: number, col?: number, length?: number) => void }>();
+	let sidebarTab = $state<'files' | 'search'>('files');
+	let searchPanel = $state<{ focus: () => void }>();
 
 	let svg = $state('');
 	let error = $state('');
@@ -104,8 +109,13 @@
 		(async () => {
 			await project.load(data.id);
 			if (project.notFound) return;
-			await auth.load();
-			await sync.load(data.id);
+			project.refreshGlobalPreloadPaths();
+			try {
+				await auth.load();
+				await sync.load(data.id);
+			} catch {
+				// オフラインなどで GitHub 連携の状態が取れなくても、編集は続けられるようにする
+			}
 		})();
 
 		const onBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -116,7 +126,10 @@
 		};
 		const onVisibility = () => {
 			if (document.visibilityState === 'hidden') project.flush();
-			else refreshVersion += 1;
+			else {
+				refreshVersion += 1;
+				project.refreshGlobalPreloadPaths();
+			}
 		};
 		window.addEventListener('beforeunload', onBeforeUnload);
 		document.addEventListener('visibilitychange', onVisibility);
@@ -198,15 +211,6 @@
 
 	/* ---------------- 操作 ---------------- */
 
-	function downloadBlob(blob: Blob, filename: string) {
-		const url = URL.createObjectURL(blob);
-		const a = document.createElement('a');
-		a.href = url;
-		a.download = filename;
-		a.click();
-		setTimeout(() => URL.revokeObjectURL(url), 1000);
-	}
-
 	async function exportPdf() {
 		if (!p || exportingPdf) return;
 		exportingPdf = true;
@@ -267,15 +271,30 @@
 		await push();
 	}
 
-	async function onDiagnosticClick(d: Diagnostic) {
-		const path = d.path ?? project.entryFile;
-		const scope = project.exists('files', path) ? 'files' : project.exists('preload', path) ? 'preload' : null;
-		if (!scope) return;
+	/** ファイルを開いて指定位置へ移動する（診断・検索結果から） */
+	async function openAt(scope: FileScope, path: string, line: number, col: number, length = 0) {
+		if (!project.exists(scope, path)) return;
 		project.open({ scope, path });
 		if (project.mode === 'slide') project.setSlideView('code');
-		if (isNarrow) mobileView = 'code';
+		if (isNarrow) {
+			mobileView = 'code';
+			sidebarOpen = false;
+		}
 		await tick();
-		codeEditor?.jumpTo(d.startLine, d.startCol);
+		codeEditor?.jumpTo(line, col, length);
+	}
+
+	function onDiagnosticClick(d: Diagnostic) {
+		const path = d.path ?? project.entryFile;
+		const scope = project.exists('files', path) ? 'files' : project.exists('preload', path) ? 'preload' : null;
+		if (scope) openAt(scope, path, d.startLine, d.startCol);
+	}
+
+	async function openSearch() {
+		sidebarOpen = true;
+		sidebarTab = 'search';
+		await tick();
+		searchPanel?.focus();
 	}
 
 	async function closeFonts() {
@@ -402,6 +421,9 @@
 		} else if (key === 'b' && !e.shiftKey) {
 			e.preventDefault();
 			toggleSidebar();
+		} else if (key === 'f' && e.shiftKey) {
+			e.preventDefault();
+			openSearch();
 		}
 	}
 </script>
@@ -449,7 +471,28 @@
 					<button type="button" class="scrim" aria-label="サイドバーを閉じる" onclick={toggleSidebar}></button>
 				{/if}
 				<aside class="sidebar" class:drawer={isNarrow}>
-					<FileTree session={project} />
+					<div class="sidebar-tabs" role="tablist" aria-label="サイドバー">
+						<button type="button" role="tab" class="sidebar-tab" aria-selected={sidebarTab === 'files'} onclick={() => (sidebarTab = 'files')}>
+							<Files size={14} aria-hidden={true} />ファイル
+						</button>
+						<button
+							type="button"
+							role="tab"
+							class="sidebar-tab"
+							aria-selected={sidebarTab === 'search'}
+							title="プロジェクト内を検索（Ctrl+Shift+F）"
+							onclick={openSearch}
+						>
+							<Search size={14} aria-hidden={true} />検索
+						</button>
+					</div>
+					<div class="sidebar-body">
+						{#if sidebarTab === 'files'}
+							<FileTree session={project} />
+						{:else}
+							<ProjectSearch bind:this={searchPanel} session={project} onOpen={openAt} />
+						{/if}
+					</div>
 				</aside>
 			{/if}
 
@@ -509,6 +552,7 @@
 						<Editor
 							bind:this={codeEditor}
 							value={project.source}
+							completion={() => project.completionData()}
 							onchange={(v) => project.setSource(v)}
 							diagnostics={editorDiagnostics}
 							label="{project.active.path} のソースコード"
@@ -655,10 +699,47 @@
 	}
 
 	.sidebar {
+		display: flex;
+		flex-direction: column;
 		min-width: 0;
 		min-height: 0;
 		border-right: 1px solid var(--border);
 		overflow: hidden;
+	}
+
+	.sidebar-tabs {
+		display: flex;
+		gap: 2px;
+		padding: 6px 6px 0;
+		flex: none;
+		border-bottom: 1px solid var(--border);
+	}
+
+	.sidebar-tab {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		height: 28px;
+		padding: 0 10px;
+		border: none;
+		border-bottom: 2px solid transparent;
+		background: none;
+		color: var(--text-muted);
+		font-size: var(--fs-sm);
+	}
+
+	.sidebar-tab:hover {
+		color: var(--text);
+	}
+
+	.sidebar-tab[aria-selected='true'] {
+		color: var(--text);
+		border-bottom-color: var(--accent);
+	}
+
+	.sidebar-body {
+		flex: 1;
+		min-height: 0;
 	}
 
 	.sidebar.drawer {
