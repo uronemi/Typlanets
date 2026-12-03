@@ -14,16 +14,14 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	try {
 		const body = (await request.json()) as {
 			defaultAutoPush?: unknown;
-			defaultFontFamily?: unknown;
+			defaultFonts?: unknown;
 		};
 
 		const updated = await updateUserSettings(userId, {
 			...(body.defaultAutoPush !== undefined
 				? { defaultAutoPush: Boolean(body.defaultAutoPush) }
 				: {}),
-			...(body.defaultFontFamily !== undefined
-				? { defaultFontFamily: body.defaultFontFamily as string | null }
-				: {})
+			...(body.defaultFonts !== undefined ? { defaultFonts: body.defaultFonts } : {})
 		});
 
 		return json({ ok: true, ...updated });

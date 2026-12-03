@@ -34,6 +34,9 @@ export interface Project {
   slideAspect?: '16:9' | '4:3' | 'custom'; // スライドモードの用紙比率
   files: ProjectFile[];
   preloadFiles?: ProjectFile[]; // このフォルダ/プロジェクト内でのみプリロードするファイル（GitHub Push 対象外）
+  /** 明示的に作ったフォルダ（空のフォルダを残すため。ファイルのあるフォルダはパスから分かる） */
+  folders?: string[];
+  preloadFolders?: string[];
   publishedArtifact?: PublishArtifactResult;
   createdAt: number;
   updatedAt: number;
@@ -45,6 +48,8 @@ export interface CreateProjectOptions {
   /** 省略時は main.typ → 最初の .typ → 先頭ファイルの順に決める */
   entryFile?: string;
   preloadFiles?: ProjectFile[];
+  folders?: string[];
+  preloadFolders?: string[];
 }
 
 export interface ProjectSummary {

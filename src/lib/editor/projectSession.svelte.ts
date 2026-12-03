@@ -12,6 +12,7 @@ import {
 import type { PublishArtifactResult } from '../client/publishArtifact';
 import { listGlobalPreloadFiles } from '../preloadFiles';
 import { collectLabels, type CompletionData } from './completion';
+import { ancestorDirs, dirname, isInside, reparent } from '../paths';
 
 export type FileScope = 'files' | 'preload';
 export interface FileRef {
@@ -87,6 +88,34 @@ export class ProjectSession {
 
 	exists(scope: FileScope, path: string): boolean {
 		return this.list(scope).some((f) => f.path === path);
+	}
+
+	/** 明示的に作ったフォルダ（空のフォルダを含む） */
+	private explicitFolders(scope: FileScope): string[] {
+		if (!this.project) return [];
+		return (scope === 'preload' ? this.project.preloadFolders : this.project.folders) ?? [];
+	}
+
+	/** フォルダの一覧（明示的に作ったものと、ファイルのパスから分かるもの） */
+	folders(scope: FileScope): string[] {
+		const set = new Set<string>();
+		for (const dir of this.explicitFolders(scope)) {
+			set.add(dir);
+			for (const a of ancestorDirs(dir)) set.add(a);
+		}
+		for (const f of this.list(scope)) for (const a of ancestorDirs(f.path)) set.add(a);
+		return [...set];
+	}
+
+	folderExists(scope: FileScope, path: string): boolean {
+		return this.folders(scope).includes(path);
+	}
+
+	/** files / folders を scope に応じて差し替えたプロジェクト */
+	private withScope(p: Project, scope: FileScope, files: ProjectFile[], folders: string[]): Project {
+		return scope === 'preload'
+			? { ...p, preloadFiles: files, preloadFolders: folders }
+			: { ...p, files, folders };
 	}
 
 	/** 編集中テキストを反映したファイル一覧（コンパイル・Push 用） */
@@ -348,12 +377,70 @@ export class ProjectSession {
 		if (ref.scope === 'files' && ref.path === p.entryFile) return;
 		this.commitSource();
 
-		if (ref.scope === 'preload') {
-			this.project = { ...p, preloadFiles: (p.preloadFiles ?? []).filter((f) => f.path !== ref.path) };
-		} else {
-			this.project = { ...this.project!, files: this.project!.files.filter((f) => f.path !== ref.path) };
+		// 最後のファイルを消してもフォルダは残す
+		const parent = dirname(ref.path);
+		const folders = this.explicitFolders(ref.scope);
+		this.project = this.withScope(
+			p,
+			ref.scope,
+			this.list(ref.scope).filter((f) => f.path !== ref.path),
+			parent && !folders.includes(parent) ? [...folders, parent] : folders
+		);
+		if (ref.scope === 'files') this.bumpGeneration();
+		await this.saveNow();
+		this.ensureActiveExists();
+	}
+
+	/** フォルダを作る（親フォルダも含めて表示される） */
+	async createFolder(scope: FileScope, path: string): Promise<void> {
+		const p = this.project;
+		if (!p || this.exists(scope, path) || this.folderExists(scope, path)) return;
+		this.commitSource();
+		this.project = this.withScope(p, scope, this.list(scope), [...this.explicitFolders(scope), path]);
+		await this.saveNow();
+	}
+
+	/** フォルダの名前を変える（配下のファイル・フォルダ、起点ファイル、開いているファイルも追従する） */
+	async renameFolder(scope: FileScope, from: string, to: string): Promise<void> {
+		const p = this.project;
+		if (!p || from === to || isInside(to, from)) return;
+		if (this.exists(scope, to) || this.folderExists(scope, to)) {
+			throw new Error('同じ名前のファイルまたはフォルダがすでにあります。');
+		}
+		this.commitSource();
+		const now = Date.now();
+		const files = this.list(scope).map((f) =>
+			isInside(f.path, from) ? { ...f, path: reparent(f.path, from, to), updatedAt: now } : f
+		);
+		const folders = this.explicitFolders(scope).map((d) => reparent(d, from, to));
+		if (!folders.includes(to)) folders.push(to);
+		let next = this.withScope(p, scope, files, folders);
+		if (scope === 'files') {
+			next = { ...next, entryFile: reparent(next.entryFile, from, to) };
 			this.bumpGeneration();
 		}
+		this.project = next;
+		if (this.active.scope === scope && isInside(this.active.path, from)) {
+			this.active = { scope, path: reparent(this.active.path, from, to) };
+		}
+		await this.saveNow();
+	}
+
+	/** フォルダを中身ごと削除する。起点ファイルを含むフォルダは削除できない */
+	async deleteFolder(scope: FileScope, path: string): Promise<void> {
+		const p = this.project;
+		if (!p) return;
+		if (scope === 'files' && isInside(p.entryFile, path)) {
+			throw new Error('コンパイルの起点ファイルが含まれているため、削除できません。');
+		}
+		this.commitSource();
+		const files = this.list(scope).filter((f) => !isInside(f.path, path));
+		const parent = dirname(path);
+		const folders = this.explicitFolders(scope).filter((d) => !isInside(d, path));
+		if (parent && !folders.includes(parent)) folders.push(parent);
+		const removedFiles = files.length !== this.list(scope).length;
+		this.project = this.withScope(p, scope, files, folders);
+		if (scope === 'files' && removedFiles) this.bumpGeneration();
 		await this.saveNow();
 		this.ensureActiveExists();
 	}

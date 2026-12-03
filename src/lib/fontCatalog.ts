@@ -189,14 +189,99 @@ export function findDistributedFontFile(
   return { entry, file };
 }
 
-export function buildDefaultMainTyp(defaultFontFamily?: string | null): string {
-  const trimmed = defaultFontFamily?.trim() ?? '';
-  const sanitized = trimmed.replace(/["\\\r\n\0]/g, '');
+/** Typst（typst.ts）に最初から入っているフォント（読み込み不要） */
+export const TYPST_STANDARD_FONTS: { family: string; category: CatalogFontCategory; description: string }[] = [
+  { family: 'Libertinus Serif', category: 'latin', description: 'Typst の標準の本文書体' },
+  { family: 'New Computer Modern', category: 'latin', description: 'LaTeX 風の本文書体' },
+  { family: 'DejaVu Sans Mono', category: 'latin', description: '等幅（コードの標準）' },
+  { family: 'New Computer Modern Math', category: 'math', description: 'Typst の標準の数式書体' }
+];
 
-  const fontDirective =
-    !sanitized || sanitized === 'IPAexMincho'
-      ? '#set text(font: ("Libertinus Serif", "IPAexMincho"))'
-      : `#set text(font: ("${sanitized}", "IPAexMincho"))`;
+/* ------------------------------------------------------------------ */
+/* 新規プロジェクトの既定フォント                                         */
+/* ------------------------------------------------------------------ */
 
-  return `${fontDirective}\n\n= Hello, World\n\nこんにちは、Typst！\n\n$ E = m c^2 $`;
+/** 英文・和文・数式それぞれの既定フォント。null は「指定しない」 */
+export interface DefaultFonts {
+  latin: string | null;
+  ja: string | null;
+  math: string | null;
+}
+
+export const DEFAULT_FONT_KINDS = ['latin', 'ja', 'math'] as const;
+export type DefaultFontKind = (typeof DEFAULT_FONT_KINDS)[number];
+
+/** まだ一度も設定していないときの値（英字は Typst の標準書体、和文は IPAex明朝） */
+export const INITIAL_DEFAULT_FONTS: DefaultFonts = { latin: null, ja: 'IPAexMincho', math: null };
+
+/** 英文を指定しないときに和文の前に置く、Typst の標準書体 */
+const TYPST_DEFAULT_LATIN = 'Libertinus Serif';
+
+/**
+ * フォント名を検証する（Typst の文字列リテラルに埋め込むため、" \ 改行は使えない）。
+ * 空なら null（指定しない）。不正なら例外を投げる。
+ */
+export function normalizeFontName(raw: unknown): string | null {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw !== 'string') throw new Error('フォント名は文字列で指定してください。');
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return null;
+  if (trimmed.length > 100) throw new Error('フォント名は 100 文字以内で指定してください。');
+  if (/["\\\r\n\0]/.test(trimmed)) {
+    throw new Error('フォント名に使用できない文字（ダブルクォート・バックスラッシュ・改行）が含まれています。');
+  }
+  return trimmed;
+}
+
+/** 保存されていた値（JSON など）を DefaultFonts にする。形が不正な項目は初期値に戻す */
+export function parseDefaultFonts(raw: unknown): DefaultFonts {
+  let value = raw;
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return { ...INITIAL_DEFAULT_FONTS };
+    }
+  }
+  if (!value || typeof value !== 'object') return { ...INITIAL_DEFAULT_FONTS };
+  const obj = value as Record<string, unknown>;
+  const out = { ...INITIAL_DEFAULT_FONTS };
+  for (const kind of DEFAULT_FONT_KINDS) {
+    if (!(kind in obj)) continue;
+    try {
+      out[kind] = normalizeFontName(obj[kind]);
+    } catch {
+      // 不正な値は初期値のまま
+    }
+  }
+  return out;
+}
+
+/** 入力を検証して DefaultFonts にする（不正なら例外） */
+export function validateDefaultFonts(raw: unknown): DefaultFonts {
+  if (!raw || typeof raw !== 'object') throw new Error('フォント設定の形式が正しくありません。');
+  const obj = raw as Record<string, unknown>;
+  return { latin: normalizeFontName(obj.latin), ja: normalizeFontName(obj.ja), math: normalizeFontName(obj.math) };
+}
+
+const quote = (name: string) => `"${name.replace(/["\\\r\n\0]/g, '')}"`;
+
+/**
+ * 新規プロジェクトの main.typ の先頭に書くフォント指定。すべて「指定しない」なら空文字列。
+ * 英文と和文の両方を指定したときは、英文フォントを欧文部分だけに使う（covers: "latin-in-cjk"）。
+ */
+export function buildFontPreamble(fonts: DefaultFonts): string {
+  const latin = fonts.latin?.trim() || null;
+  const ja = fonts.ja?.trim() || null;
+  const math = fonts.math?.trim() || null;
+  const lines: string[] = [];
+  if (latin && ja) {
+    lines.push(`#set text(font: ((name: ${quote(latin)}, covers: "latin-in-cjk"), ${quote(ja)}))`);
+  } else if (latin) {
+    lines.push(`#set text(font: ${quote(latin)})`);
+  } else if (ja) {
+    lines.push(`#set text(font: (${quote(TYPST_DEFAULT_LATIN)}, ${quote(ja)}))`);
+  }
+  if (math) lines.push(`#show math.equation: set text(font: ${quote(math)})`);
+  return lines.join('\n');
 }

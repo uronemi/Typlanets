@@ -1,9 +1,10 @@
 import { env } from 'cloudflare:workers';
 import { decryptSecret, encryptSecret } from './crypto';
+import { parseDefaultFonts, validateDefaultFonts, type DefaultFonts } from '../fontCatalog';
 
 export interface UserSettingsInfo {
 	defaultAutoPush: boolean;
-	defaultFontFamily: string | null;
+	defaultFonts: DefaultFonts;
 }
 
 export interface GitHubConnectionInfo {
@@ -32,22 +33,6 @@ interface GitHubRefreshResponse {
 	refresh_token_expires_in?: number;
 	error?: string;
 	error_description?: string;
-}
-
-export function normalizeDefaultFontFamily(raw: unknown): string | null {
-	if (raw === null || raw === undefined) return null;
-	if (typeof raw !== 'string') {
-		throw new Error('フォント名は文字列で指定してください。');
-	}
-	const trimmed = raw.trim();
-	if (trimmed.length === 0) return null;
-	if (trimmed.length > 100) {
-		throw new Error('フォント名は 100 文字以内で指定してください。');
-	}
-	if (/["\\\r\n\0]/.test(trimmed)) {
-		throw new Error('フォント名に使用できない文字（ダブルクォート・バックスラッシュ・改行）が含まれています。');
-	}
-	return trimmed;
 }
 
 export async function upsertGitHubUser(params: {
@@ -79,7 +64,7 @@ export async function upsertGitHubUser(params: {
        VALUES (?, ?, ?, ?, ?)`
 		).bind(userId, params.githubUserId, params.githubUsername, params.avatarUrl, now),
 		env.DB.prepare(
-			`INSERT OR IGNORE INTO user_settings (user_id, github_default_auto_push, default_font_family, updated_at)
+			`INSERT OR IGNORE INTO user_settings (user_id, github_default_auto_push, default_fonts, updated_at)
        VALUES (?, 0, NULL, ?)`
 		).bind(userId, now)
 	]);
@@ -89,14 +74,15 @@ export async function upsertGitHubUser(params: {
 
 export async function getUserSettings(userId: string): Promise<UserSettingsInfo> {
 	const row = await env.DB.prepare(
-		`SELECT github_default_auto_push, default_font_family FROM user_settings WHERE user_id = ?`
+		`SELECT github_default_auto_push, default_fonts FROM user_settings WHERE user_id = ?`
 	)
 		.bind(userId)
-		.first<{ github_default_auto_push: number; default_font_family: string | null }>();
+		.first<{ github_default_auto_push: number; default_fonts: string | null }>();
 
 	return {
 		defaultAutoPush: Boolean(row?.github_default_auto_push),
-		defaultFontFamily: row?.default_font_family ?? null
+		// 未設定（NULL）なら初期値
+		defaultFonts: parseDefaultFonts(row?.default_fonts ?? null)
 	};
 }
 
@@ -104,32 +90,31 @@ export async function updateUserSettings(
 	userId: string,
 	params: {
 		defaultAutoPush?: boolean;
-		defaultFontFamily?: string | null;
+		/** 検証前の値（不正なら例外） */
+		defaultFonts?: unknown;
 	}
 ): Promise<UserSettingsInfo> {
 	const current = await getUserSettings(userId);
 	const nextAutoPush =
 		params.defaultAutoPush !== undefined ? Boolean(params.defaultAutoPush) : current.defaultAutoPush;
-	const nextFontFamily =
-		params.defaultFontFamily !== undefined
-			? normalizeDefaultFontFamily(params.defaultFontFamily)
-			: current.defaultFontFamily;
+	const nextFonts =
+		params.defaultFonts !== undefined ? validateDefaultFonts(params.defaultFonts) : current.defaultFonts;
 
 	const now = new Date().toISOString();
 	await env.DB.prepare(
-		`INSERT INTO user_settings (user_id, github_default_auto_push, default_font_family, updated_at)
+		`INSERT INTO user_settings (user_id, github_default_auto_push, default_fonts, updated_at)
      VALUES (?, ?, ?, ?)
      ON CONFLICT(user_id) DO UPDATE SET
        github_default_auto_push = excluded.github_default_auto_push,
-       default_font_family = excluded.default_font_family,
+       default_fonts = excluded.default_fonts,
        updated_at = excluded.updated_at`
 	)
-		.bind(userId, nextAutoPush ? 1 : 0, nextFontFamily, now)
+		.bind(userId, nextAutoPush ? 1 : 0, JSON.stringify(nextFonts), now)
 		.run();
 
 	return {
 		defaultAutoPush: nextAutoPush,
-		defaultFontFamily: nextFontFamily
+		defaultFonts: nextFonts
 	};
 }
 

@@ -7,12 +7,13 @@
  *   .typlanets/preload/<path>  … プロジェクト専用のプリロードファイル
  * 複数プロジェクトの一括書き出しでは、プロジェクトごとにフォルダを作り、それぞれに上記を入れる。
  *
+ * 空のフォルダはディレクトリ項目（"path/"）として入れる。
  * 読み込みでは .typlanets.json がないふつうの zip も受け付ける（1 階層だけのラッパーフォルダは外す）。
  */
 import { unzipSync, zipSync, type Zippable } from 'fflate';
 import type { EditorMode, Project, ProjectFile } from '../storage/types';
 import { isTextPath, mimeTypeOf } from '../fileTypes';
-import { normalizeProjectPath } from '../paths';
+import { ancestorDirs, normalizeProjectPath } from '../paths';
 
 export const MANIFEST_NAME = '.typlanets.json';
 const PRELOAD_DIR = '.typlanets/preload/';
@@ -27,6 +28,9 @@ export interface ImportedProject {
 	name: string;
 	files: ProjectFile[];
 	preloadFiles: ProjectFile[];
+	/** 空のフォルダ */
+	folders: string[];
+	preloadFolders: string[];
 	entryFile?: string;
 	mode?: EditorMode;
 	slideAspect?: Project['slideAspect'];
@@ -72,6 +76,17 @@ function addProject(out: Zippable, project: Project, prefix: string) {
 	out[prefix + MANIFEST_NAME] = [encoder.encode(JSON.stringify(manifest, null, 2) + '\n'), { level: 6 }];
 	for (const f of project.files) addFile(out, prefix + f.path, f);
 	for (const f of project.preloadFiles ?? []) addFile(out, prefix + PRELOAD_DIR + f.path, f);
+	for (const dir of emptyFolders(project.folders, project.files)) out[`${prefix}${dir}/`] = new Uint8Array(0);
+	for (const dir of emptyFolders(project.preloadFolders, project.preloadFiles ?? [])) {
+		out[`${prefix}${PRELOAD_DIR}${dir}/`] = new Uint8Array(0);
+	}
+}
+
+/** 中身のない（ファイルもサブフォルダもない）フォルダだけを返す */
+function emptyFolders(folders: string[] | undefined, files: ProjectFile[]): string[] {
+	const list = folders ?? [];
+	const occupied = new Set([...files.flatMap((f) => ancestorDirs(f.path)), ...list.flatMap((d) => ancestorDirs(d))]);
+	return [...new Set(list)].filter((d) => !occupied.has(d));
 }
 
 /** 1 つのプロジェクトを zip にする */
@@ -112,7 +127,7 @@ function parseManifest(data: Uint8Array): Partial<Manifest> {
 }
 
 const isJunk = (path: string) =>
-	path.endsWith('/') || path.split('/').some((seg) => seg === '__MACOSX' || seg === '.DS_Store' || seg === 'Thumbs.db');
+	path.split('/').some((seg) => seg === '__MACOSX' || seg === '.DS_Store' || seg === 'Thumbs.db');
 
 const dirOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '');
 
@@ -174,19 +189,23 @@ export function parseProjectZip(bytes: Uint8Array, fallbackName: string): Import
 		let manifest: Partial<Manifest> = {};
 		const files: ProjectFile[] = [];
 		const preloadFiles: ProjectFile[] = [];
+		const folders: string[] = [];
+		const preloadFolders: string[] = [];
 		for (const e of group) {
 			const rel = e.path.slice(root.length);
 			if (rel === MANIFEST_NAME) {
 				manifest = parseManifest(e.data);
 				continue;
 			}
+			const isDir = rel.endsWith('/');
 			const isPreload = rel.startsWith(PRELOAD_DIR);
 			const inner = isPreload ? rel.slice(PRELOAD_DIR.length) : rel;
 			// 隠しファイル（.git など）と内部用フォルダは取り込まない
 			if (inner.split('/').some((seg) => seg.startsWith('.'))) continue;
 			const path = normalizeProjectPath(inner);
 			if (!path) continue;
-			(isPreload ? preloadFiles : files).push(toFile(path, e.data));
+			if (isDir) (isPreload ? preloadFolders : folders).push(path);
+			else (isPreload ? preloadFiles : files).push(toFile(path, e.data));
 		}
 		if (files.length === 0) continue;
 		const folderName = root.replace(/\/$/, '').split('/').pop();
@@ -194,6 +213,8 @@ export function parseProjectZip(bytes: Uint8Array, fallbackName: string): Import
 			name: manifest.name || folderName || fallbackName,
 			files,
 			preloadFiles,
+			folders,
+			preloadFolders,
 			entryFile: manifest.entryFile && files.some((f) => f.path === manifest.entryFile) ? manifest.entryFile : undefined,
 			mode: manifest.mode,
 			slideAspect: manifest.slideAspect

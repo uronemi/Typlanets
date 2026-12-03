@@ -1,11 +1,8 @@
 import { env } from 'cloudflare:workers';
 import { json } from '@sveltejs/kit';
 import { readFamilyName } from '../../../../../lib/fontName';
-import {
-	getUserUploadedFontTotalBytes,
-	insertUploadedResidentFont,
-	normalizeDefaultFontFamily
-} from '../../../../../lib/server/db';
+import { normalizeFontName } from '../../../../../lib/fontCatalog';
+import { getUserUploadedFontTotalBytes, insertUploadedResidentFont } from '../../../../../lib/server/db';
 import type { RequestHandler } from './$types';
 
 const MAX_FILE_BYTES = 15 * 1024 * 1024; // 15 MB
@@ -59,7 +56,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	const extractedFamily = readFamilyName(bytes, file.name);
 	const familyName =
 		typeof customFamily === 'string' && customFamily.trim()
-			? (normalizeDefaultFontFamily(customFamily) ?? extractedFamily)
+			? (normalizeFontName(customFamily) ?? extractedFamily)
 			: extractedFamily;
 
 	const fontId = crypto.randomUUID();

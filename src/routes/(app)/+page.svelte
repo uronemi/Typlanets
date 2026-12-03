@@ -30,7 +30,7 @@
 	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
 	import { toast } from '#lib/ui/toast.svelte.ts';
 	import { projectRepo, type EditorMode, type ProjectFile, type ProjectSummary } from '#lib/storage/index.ts';
-	import { templatesFor } from '#lib/templates.ts';
+	import { buildFontPreamble } from '#lib/fontCatalog.ts';
 	import { session } from '#lib/client/session.svelte.ts';
 	import { preferences } from '#lib/client/preferences.svelte.ts';
 	import { fetchAndCreateProjectFromGitHub } from '#lib/client/importGitHubProject.ts';
@@ -62,7 +62,6 @@
 	let createOpen = $state(false);
 	let createName = $state('');
 	let createMode = $state<EditorMode>('pdf');
-	let createTemplateId = $state('blank');
 	let creating = $state(false);
 
 	let importOpen = $state(false);
@@ -144,16 +143,9 @@
 
 	/* ---------------- 作成・インポート ---------------- */
 
-	const createTemplates = $derived(templatesFor(createMode));
-
-	function setCreateMode(mode: EditorMode) {
-		createMode = mode;
-		createTemplateId = templatesFor(mode)[0].id;
-	}
-
 	function openCreate(mode: EditorMode = 'pdf') {
 		createName = '';
-		setCreateMode(mode);
+		createMode = mode;
 		createOpen = true;
 	}
 
@@ -162,11 +154,12 @@
 		if (creating) return;
 		creating = true;
 		try {
-			const template = createTemplates.find((t) => t.id === createTemplateId) ?? createTemplates[0];
+			// main.typ には既定フォントの指定だけを書く（すべて「指定しない」なら空）
+			const preamble = buildFontPreamble(preferences.defaultFonts);
 			const created = await projectRepo.createProject(
 				createName.trim() || '無題のプロジェクト',
-				template.files(preferences.defaultFontFamily),
-				{ mode: template.mode, slideAspect: template.slideAspect, entryFile: 'main.typ' }
+				[{ path: 'main.typ', kind: 'text', content: preamble ? `${preamble}\n` : '', updatedAt: Date.now() }],
+				{ mode: createMode, slideAspect: createMode === 'slide' ? '16:9' : undefined, entryFile: 'main.typ' }
 			);
 			requestPersistence();
 			await goto(`/editor/${created.id}`);
@@ -247,7 +240,9 @@
 						mode: p.mode,
 						slideAspect: p.slideAspect,
 						entryFile: p.entryFile,
-						preloadFiles: p.preloadFiles
+						preloadFiles: p.preloadFiles,
+						folders: p.folders,
+						preloadFolders: p.preloadFolders
 					})
 				);
 			}
@@ -529,7 +524,7 @@
 	{/if}
 </div>
 
-<Modal open={createOpen} title="新規プロジェクト" size="md" onClose={() => (createOpen = false)}>
+<Modal open={createOpen} title="新規プロジェクト" onClose={() => (createOpen = false)}>
 	<form id="create-form" class="form" onsubmit={create}>
 		<label class="field">
 			<span class="field-label">プロジェクト名</span>
@@ -541,7 +536,7 @@
 			<SegmentedControl
 				label="プロジェクトの種類"
 				value={createMode}
-				onChange={setCreateMode}
+				onChange={(mode) => (createMode = mode)}
 				options={[
 					{ value: 'pdf', label: 'ドキュメント', icon: FileText },
 					{ value: 'slide', label: 'スライド', icon: Presentation }
@@ -552,18 +547,6 @@
 				あとから切り替えることもできます。
 			</span>
 		</div>
-		<fieldset class="field templates">
-			<legend class="field-label">テンプレート</legend>
-			<div class="template-grid">
-				{#each createTemplates as t (t.id)}
-					<label class="template" class:selected={createTemplateId === t.id}>
-						<input type="radio" name="template" value={t.id} bind:group={createTemplateId} />
-						<span class="template-name">{t.label}</span>
-						<span class="template-desc">{t.description}</span>
-					</label>
-				{/each}
-			</div>
-		</fieldset>
 	</form>
 	{#snippet footer()}
 		<Button onclick={() => (createOpen = false)}>キャンセル</Button>
@@ -996,59 +979,4 @@
 		width: 100%;
 	}
 
-	.templates {
-		margin: 0;
-		padding: 0;
-		border: none;
-		min-width: 0;
-	}
-
-	.template-grid {
-		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-		gap: 8px;
-	}
-
-	.template {
-		position: relative;
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-		padding: 10px 12px;
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		background: var(--surface);
-		cursor: pointer;
-		transition: border-color 0.12s, background 0.12s;
-	}
-
-	.template:hover {
-		border-color: var(--border-strong);
-	}
-
-	.template.selected {
-		border-color: var(--accent);
-		background: var(--accent-soft);
-		box-shadow: 0 0 0 1px var(--accent);
-	}
-
-	.template:has(input:focus-visible) {
-		box-shadow: var(--focus-ring);
-	}
-
-	.template input {
-		position: absolute;
-		opacity: 0;
-		pointer-events: none;
-	}
-
-	.template-name {
-		font-weight: 600;
-	}
-
-	.template-desc {
-		color: var(--text-muted);
-		font-size: var(--fs-xs);
-		line-height: 1.5;
-	}
 </style>

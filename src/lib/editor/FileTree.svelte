@@ -9,6 +9,7 @@
 		FileText,
 		Folder,
 		FolderOpen,
+		FolderPlus,
 		Image,
 		Pencil,
 		Play,
@@ -42,12 +43,12 @@
 		children: TreeNode[];
 	}
 
-	function buildTree(files: ProjectFile[]): TreeNode[] {
+	function buildTree(files: ProjectFile[], folders: string[]): TreeNode[] {
 		const root: TreeNode = { name: '', path: '', children: [] };
-		for (const file of files) {
-			const parts = file.path.split('/');
+		// フォルダ（parts をすべてたどる）とファイル（最後の要素はファイル）を同じ木に入れる
+		const descend = (parts: string[]) => {
 			let node = root;
-			for (let i = 0; i < parts.length - 1; i += 1) {
+			for (let i = 0; i < parts.length; i += 1) {
 				const dirPath = parts.slice(0, i + 1).join('/');
 				let child = node.children.find((c) => !c.file && c.path === dirPath);
 				if (!child) {
@@ -56,7 +57,12 @@
 				}
 				node = child;
 			}
-			node.children.push({ name: parts[parts.length - 1], path: file.path, file, children: [] });
+			return node;
+		};
+		for (const dir of folders) descend(dir.split('/'));
+		for (const file of files) {
+			const parts = file.path.split('/');
+			descend(parts.slice(0, -1)).children.push({ name: parts[parts.length - 1], path: file.path, file, children: [] });
 		}
 		const sort = (nodes: TreeNode[]) => {
 			nodes.sort((a, b) => {
@@ -69,8 +75,8 @@
 		return root.children;
 	}
 
-	const fileTree = $derived(buildTree(session.list('files')));
-	const preloadTree = $derived(buildTree(session.list('preload')));
+	const fileTree = $derived(buildTree(session.list('files'), session.folders('files')));
+	const preloadTree = $derived(buildTree(session.list('preload'), session.folders('preload')));
 	const preloadCount = $derived(session.list('preload').length);
 
 	// 開いているファイルが折りたたまれたフォルダ内にある場合は展開する
@@ -106,9 +112,81 @@
 		return (raw: string) => {
 			const path = normalizeProjectPath(raw);
 			if (!path) return '使用できない文字（.. や : など）が含まれているか、空です。';
-			if (path !== current && session.exists(scope, path)) return '同じ名前のファイルがすでにあります。';
+			if (path !== current && (session.exists(scope, path) || session.folderExists(scope, path))) {
+				return '同じ名前のファイルまたはフォルダがすでにあります。';
+			}
 			return null;
 		};
+	}
+
+	/** フォルダを展開した状態にする（祖先も含む） */
+	function expand(scope: FileScope, path: string) {
+		const next = new Set(collapsed);
+		const parts = path.split('/');
+		for (let i = 1; i <= parts.length; i += 1) next.delete(`${scope}:${parts.slice(0, i).join('/')}`);
+		collapsed = next;
+		if (scope === 'preload') preloadOpen = true;
+	}
+
+	async function newFolder(scope: FileScope, dir = '') {
+		const suggested = `${dir ? `${dir}/` : ''}新しいフォルダ`;
+		const raw = await dialogs.prompt({
+			title: '新しいフォルダ',
+			message: '「/」で入れ子のフォルダも作れます。',
+			label: 'フォルダ名',
+			defaultValue: suggested,
+			selectRange: [dir ? dir.length + 1 : 0, suggested.length],
+			confirmLabel: '作成',
+			validate: validatePath(scope)
+		});
+		if (raw === null) return;
+		const path = normalizeProjectPath(raw)!;
+		await session.createFolder(scope, path);
+		expand(scope, path);
+	}
+
+	async function renameFolder(scope: FileScope, path: string) {
+		const name = basename(path);
+		const raw = await dialogs.prompt({
+			title: 'フォルダの名前を変更',
+			label: 'フォルダ名（場所も変更できます）',
+			defaultValue: path,
+			selectRange: [path.length - name.length, path.length],
+			confirmLabel: '変更',
+			validate: (value) => {
+				const next = normalizeProjectPath(value);
+				if (next && next !== path && (next + '/').startsWith(path + '/')) return 'フォルダを自分自身の中には移動できません。';
+				return validatePath(scope, path)(value);
+			}
+		});
+		if (raw === null) return;
+		const next = normalizeProjectPath(raw)!;
+		if (next === path) return;
+		try {
+			await session.renameFolder(scope, path, next);
+			expand(scope, next);
+			if (scope === 'files' && session.list('files').some((f) => f.path.startsWith(`${next}/`) && f.path.endsWith('.typ'))) {
+				toast.info('#import / #include のパスは自動で書き換わりません。');
+			}
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : '名前を変更できませんでした。');
+		}
+	}
+
+	async function removeFolder(scope: FileScope, path: string) {
+		const count = session.list(scope).filter((f) => f.path.startsWith(`${path}/`)).length;
+		const ok = await dialogs.confirm({
+			title: `フォルダ「${basename(path)}」を削除しますか？`,
+			message: count > 0 ? `中の ${count} 個のファイルもすべて削除されます。` : '空のフォルダです。',
+			confirmLabel: '削除',
+			danger: true
+		});
+		if (!ok) return;
+		try {
+			await session.deleteFolder(scope, path);
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : '削除できませんでした。');
+		}
 	}
 
 	async function newFile(scope: FileScope, dir = '') {
@@ -245,9 +323,21 @@
 	}
 
 	function folderMenu(scope: FileScope, path: string): MenuItem[] {
+		const hasEntry = scope === 'files' && session.entryFile.startsWith(`${path}/`);
 		return [
 			{ label: 'このフォルダにファイルを作成', icon: FilePlus, onSelect: () => newFile(scope, path) },
-			{ label: 'このフォルダにアップロード', icon: Upload, onSelect: () => pickUpload(scope, path) }
+			{ label: 'このフォルダにフォルダを作成', icon: FolderPlus, onSelect: () => newFolder(scope, path) },
+			{ label: 'このフォルダにアップロード', icon: Upload, onSelect: () => pickUpload(scope, path) },
+			{ separator: true },
+			{ label: '名前を変更', icon: Pencil, onSelect: () => renameFolder(scope, path) },
+			{
+				label: '削除',
+				icon: Trash2,
+				danger: true,
+				disabled: hasEntry,
+				hint: hasEntry ? '起点ファイルを含む' : undefined,
+				onSelect: () => removeFolder(scope, path)
+			}
 		];
 	}
 
@@ -336,6 +426,7 @@
 			<span class="section-title">ファイル</span>
 			<div class="section-actions">
 				<IconButton icon={FilePlus} label="新しいファイル" size="sm" onclick={() => newFile('files')} />
+				<IconButton icon={FolderPlus} label="新しいフォルダ" size="sm" onclick={() => newFolder('files')} />
 				<IconButton icon={Upload} label="ファイルをアップロード（ドラッグ＆ドロップも可）" size="sm" onclick={() => pickUpload('files')} />
 			</div>
 		</header>
@@ -375,6 +466,7 @@
 			</button>
 			<div class="section-actions">
 				<IconButton icon={FilePlus} label="新しいプリロードファイル" size="sm" onclick={() => newFile('preload')} />
+				<IconButton icon={FolderPlus} label="新しいプリロードフォルダ" size="sm" onclick={() => newFolder('preload')} />
 				<IconButton icon={Upload} label="プリロードファイルをアップロード" size="sm" onclick={() => pickUpload('preload')} />
 			</div>
 		</header>

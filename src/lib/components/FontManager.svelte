@@ -7,7 +7,14 @@
 	import Spinner from '#lib/ui/Spinner.svelte';
 	import { toast } from '#lib/ui/toast.svelte.ts';
 	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
-	import { BUILTIN_FONTS, DISTRIBUTED_FONTS } from '#lib/fontCatalog.ts';
+	import {
+		BUILTIN_FONTS,
+		DISTRIBUTED_FONTS,
+		TYPST_STANDARD_FONTS,
+		buildFontPreamble,
+		type CatalogFontCategory,
+		type DefaultFontKind
+	} from '#lib/fontCatalog.ts';
 	import {
 		addUserFont,
 		deleteUserFont,
@@ -31,6 +38,8 @@
 	let uploading = $state(false);
 	let copied = $state('');
 	let savingDefault = $state(false);
+	/** 「フォント名を直接入力」を開いている分類と、その入力中の値 */
+	let customKind = $state<DefaultFontKind | null>(null);
 	let customFamily = $state('');
 	let fileInput = $state<HTMLInputElement>();
 
@@ -40,17 +49,27 @@
 		key: string;
 		label: string;
 		family: string;
+		category: CatalogFontCategory;
 		kind: '標準' | 'アップロード';
 		note?: string;
 		remove?: () => Promise<void>;
 	}
 
 	const available = $derived<AvailableFont[]>([
-		...BUILTIN_FONTS.map((b) => ({ key: `b:${b.id}`, label: b.label, family: b.family, kind: '標準' as const })),
+		...TYPST_STANDARD_FONTS.map((t) => ({
+			key: `t:${t.family}`,
+			label: t.family,
+			family: t.family,
+			category: t.category,
+			kind: '標準' as const,
+			note: t.description
+		})),
+		...BUILTIN_FONTS.map((b) => ({ key: `b:${b.id}`, label: b.label, family: b.family, category: b.category, kind: '標準' as const })),
 		...DISTRIBUTED_FONTS.map((d) => ({
 			key: `c:${d.id}`,
 			label: d.label,
 			family: d.family,
+			category: d.category,
 			kind: '標準' as const,
 			note: `使うと自動で読み込み（${d.approxSizeLabel.replace(/^約 /, '').replace(/ \(.*\)$/, '')}）`
 		})),
@@ -58,19 +77,37 @@
 			key: `u:${f.id}`,
 			label: f.fileName.replace(/\.(ttf|otf)$/i, ''),
 			family: f.family,
+			category: f.category,
 			kind: 'アップロード' as const,
 			remove: () => removeUploaded(f)
 		}))
 	]);
 
 	const knownFamilies = $derived(new Set(available.map((f) => f.family)));
-	const defaultSelectValue = $derived(
-		!preferences.defaultFontFamily
-			? ''
-			: knownFamilies.has(preferences.defaultFontFamily)
-				? preferences.defaultFontFamily
-				: '__custom__'
-	);
+
+	const KIND_ROWS: { kind: DefaultFontKind; label: string; category: CatalogFontCategory }[] = [
+		{ kind: 'latin', label: '英文', category: 'latin' },
+		{ kind: 'ja', label: '和文', category: 'ja' },
+		{ kind: 'math', label: '数式', category: 'math' }
+	];
+
+	/** その分類に合うフォントを先に、それ以外を後に並べる（同じ書体名は 1 つにまとめる） */
+	function optionsFor(category: CatalogFontCategory): { primary: AvailableFont[]; others: AvailableFont[] } {
+		const seen = new Set<string>();
+		const unique = available.filter((f) => (seen.has(f.family) ? false : (seen.add(f.family), true)));
+		return {
+			primary: unique.filter((f) => f.category === category),
+			others: unique.filter((f) => f.category !== category)
+		};
+	}
+
+	function selectValue(kind: DefaultFontKind): string {
+		if (customKind === kind) return '__custom__';
+		const v = preferences.defaultFonts[kind];
+		return !v ? '' : knownFamilies.has(v) ? v : '__custom__';
+	}
+
+	const preamble = $derived(buildFontPreamble(preferences.defaultFonts));
 
 	async function refresh() {
 		try {
@@ -135,25 +172,32 @@
 		}
 	}
 
-	async function saveDefault(value: string | null) {
+	async function saveDefault(kind: DefaultFontKind, value: string | null): Promise<boolean> {
 		savingDefault = true;
 		try {
-			await preferences.setDefaultFontFamily(value);
-			toast.success(value ? `新規プロジェクトの既定フォントを「${value}」にしました。` : '既定フォントを標準に戻しました。');
+			await preferences.setDefaultFonts({ ...preferences.defaultFonts, [kind]: value });
+			return true;
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : '保存に失敗しました。');
+			return false;
 		} finally {
 			savingDefault = false;
 		}
 	}
 
-	function onSelectDefault(e: Event) {
+	function onSelectDefault(kind: DefaultFontKind, e: Event) {
 		const value = (e.currentTarget as HTMLSelectElement).value;
 		if (value === '__custom__') {
-			customFamily = preferences.defaultFontFamily ?? '';
+			customKind = kind;
+			customFamily = preferences.defaultFonts[kind] ?? '';
 			return;
 		}
-		saveDefault(value || null);
+		if (customKind === kind) customKind = null;
+		saveDefault(kind, value || null);
+	}
+
+	async function saveCustom(kind: DefaultFontKind) {
+		if (await saveDefault(kind, customFamily)) customKind = null;
 	}
 </script>
 
@@ -161,27 +205,71 @@
 	<section class="block">
 		<header>
 			<h3>新規プロジェクトの既定フォント</h3>
-			<p class="field-hint">新しく作るプロジェクトの main.typ の先頭に指定されます。</p>
+			<p class="field-hint">
+				新しく作るプロジェクトの main.typ の先頭に書かれます。テンプレート側でフォントを決める場合は「指定しない」にしてください。
+			</p>
 		</header>
-		<div class="default-row">
-			<select class="select" value={defaultSelectValue} onchange={onSelectDefault} disabled={savingDefault} aria-label="既定フォント">
-				<option value="">標準（Libertinus Serif + IPAex明朝）</option>
-				{#each available as f (f.key)}
-					<option value={f.family}>{f.label}（{f.family}）</option>
-				{/each}
-				<option value="__custom__">フォント名を直接入力…</option>
-			</select>
-			{#if defaultSelectValue === '__custom__' || customFamily}
-				<form
-					class="custom"
-					onsubmit={(e) => {
-						e.preventDefault();
-						saveDefault(customFamily);
-					}}
-				>
-					<input class="input" bind:value={customFamily} placeholder="例: Noto Serif JP" aria-label="フォント名" />
-					<Button type="submit" size="sm" loading={savingDefault}>保存</Button>
-				</form>
+		<div class="kinds">
+			{#each KIND_ROWS as row (row.kind)}
+				{@const opts = optionsFor(row.category)}
+				<div class="kind-row">
+					<label class="kind-label" for="default-font-{row.kind}">{row.label}</label>
+					<div class="kind-controls">
+						<select
+							id="default-font-{row.kind}"
+							class="select"
+							value={selectValue(row.kind)}
+							onchange={(e) => onSelectDefault(row.kind, e)}
+							disabled={savingDefault}
+						>
+							<option value="">指定しない</option>
+							<optgroup label="{row.label}向け">
+								{#each opts.primary as f (f.key)}
+									<option value={f.family}>{f.label === f.family ? f.family : `${f.label}（${f.family}）`}</option>
+								{/each}
+							</optgroup>
+							{#if opts.others.length > 0}
+								<optgroup label="その他">
+									{#each opts.others as f (f.key)}
+										<option value={f.family}>{f.label === f.family ? f.family : `${f.label}（${f.family}）`}</option>
+									{/each}
+								</optgroup>
+							{/if}
+							<option value="__custom__">フォント名を直接入力…</option>
+						</select>
+						{#if selectValue(row.kind) === '__custom__'}
+							<form
+								class="custom"
+								onsubmit={(e) => {
+									e.preventDefault();
+									saveCustom(row.kind);
+								}}
+							>
+								{#if customKind === row.kind}
+									<input class="input" bind:value={customFamily} placeholder="例: Noto Serif JP" aria-label="{row.label}のフォント名" />
+									<Button type="submit" size="sm" loading={savingDefault}>保存</Button>
+								{:else}
+									<code class="custom-value">{preferences.defaultFonts[row.kind]}</code>
+									<Button
+										size="sm"
+										onclick={() => {
+											customKind = row.kind;
+											customFamily = preferences.defaultFonts[row.kind] ?? '';
+										}}>変更</Button
+									>
+								{/if}
+							</form>
+						{/if}
+					</div>
+				</div>
+			{/each}
+		</div>
+		<div class="preamble">
+			<span class="field-hint">書き込まれる内容</span>
+			{#if preamble}
+				<pre>{preamble}</pre>
+			{:else}
+				<p class="field-hint">（何も書かれません。main.typ は空になります）</p>
 			{/if}
 		</div>
 		{#if !session.state.authenticated}
@@ -278,20 +366,63 @@
 		font-weight: 600;
 	}
 
-	.default-row {
+	.kinds {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	.kind-row {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+	}
+
+	.kind-label {
+		width: 3em;
+		flex: none;
+		font-weight: 500;
+	}
+
+	.kind-controls {
+		flex: 1;
+		min-width: 0;
 		display: flex;
 		flex-wrap: wrap;
 		gap: 8px;
 	}
 
-	.default-row .select {
+	.kind-controls .select {
 		min-width: 260px;
 		max-width: 100%;
 	}
 
 	.custom {
 		display: flex;
+		align-items: center;
 		gap: 6px;
+	}
+
+	.custom-value {
+		color: var(--text);
+	}
+
+	.preamble {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+	}
+
+	.preamble pre {
+		margin: 0;
+		padding: 8px 10px;
+		border: 1px solid var(--border);
+		border-radius: var(--radius-sm);
+		background: var(--surface-2);
+		font-family: var(--font-mono);
+		font-size: var(--fs-xs);
+		white-space: pre-wrap;
+		word-break: break-all;
 	}
 
 	.list {

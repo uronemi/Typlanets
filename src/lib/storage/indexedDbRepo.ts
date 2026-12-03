@@ -33,6 +33,8 @@ function toPlainProject(project: Project): Project {
     updatedAt: project.updatedAt,
     files: project.files.map(cloneProjectFile),
     preloadFiles: (project.preloadFiles ?? []).map(cloneProjectFile),
+    folders: [...(project.folders ?? [])],
+    preloadFolders: [...(project.preloadFolders ?? [])],
     mode: project.mode,
     slideAspect: project.slideAspect,
     publishedArtifact: project.publishedArtifact
@@ -98,6 +100,8 @@ export const indexedDbRepo: ProjectRepository = {
       mode: options?.mode ?? 'pdf',
       slideAspect: options?.slideAspect,
       preloadFiles: options?.preloadFiles ?? [],
+      folders: options?.folders ?? [],
+      preloadFolders: options?.preloadFolders ?? [],
       createdAt: now,
       updatedAt: now
     };

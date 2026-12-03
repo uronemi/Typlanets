@@ -44,3 +44,19 @@ export function uniquePath(path: string, exists: (p: string) => boolean): string
     if (!exists(candidate)) return candidate;
   }
 }
+
+/** path が dir 自身か、その配下にあるか */
+export function isInside(path: string, dir: string): boolean {
+  return path === dir || path.startsWith(`${dir}/`);
+}
+
+/** dir 配下（dir 自身を含む）のパスの先頭を from から to に付け替える。配下でなければそのまま */
+export function reparent(path: string, from: string, to: string): string {
+  return isInside(path, from) ? to + path.slice(from.length) : path;
+}
+
+/** パスの祖先フォルダ（"a/b/c.typ" → ["a", "a/b"]） */
+export function ancestorDirs(path: string): string[] {
+  const parts = path.split('/');
+  return parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/'));
+}

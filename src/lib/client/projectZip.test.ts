@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { strToU8, zipSync } from 'fflate';
+import { strToU8, unzipSync, zipSync } from 'fflate';
 import type { Project } from '../storage/types';
 import { buildProjectZip, buildProjectsZip, parseProjectZip, ZipLimitError, ZIP_MAX_FILES } from './projectZip.ts';
 
@@ -59,6 +59,31 @@ describe('projectZip', () => {
 		expect(p.name).toBe('proj');
 		expect(p.files.map((f) => f.path)).toEqual(['main.typ']);
 		expect(p.entryFile).toBeUndefined();
+	});
+
+	it('空のフォルダも書き出し→読み込みで残る（中身のあるフォルダは項目にしない）', () => {
+		const zip = buildProjectZip(
+			makeProject('フォルダ', { folders: ['empty', 'img', 'a/b'], preloadFolders: ['tpl-dir'] })
+		);
+		const names = Object.keys(unzipSync(zip));
+		expect(names).toContain('empty/');
+		expect(names).toContain('a/b/');
+		expect(names).not.toContain('img/');
+		const [p] = parseProjectZip(zip, 'fallback');
+		expect(p.folders.sort()).toEqual(['a/b', 'empty']);
+		expect(p.preloadFolders).toEqual(['tpl-dir']);
+	});
+
+	it('ラッパーフォルダつきの zip のディレクトリ項目からもフォルダを作る', () => {
+		const zip = zipSync({
+			'wrap/': new Uint8Array(0),
+			'wrap/main.typ': strToU8('= A'),
+			'wrap/figures/': new Uint8Array(0),
+			'wrap/.git/': new Uint8Array(0)
+		});
+		const [p] = parseProjectZip(zip, 'fallback');
+		expect(p.files.map((f) => f.path)).toEqual(['main.typ']);
+		expect(p.folders).toEqual(['figures']);
 	});
 
 	it('ファイル数の上限を超える zip は拒否する', () => {

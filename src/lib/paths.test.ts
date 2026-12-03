@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeProjectPath, uniquePath } from './paths';
+import { ancestorDirs, isInside, normalizeProjectPath, reparent, uniquePath } from './paths';
 
 describe('normalizeProjectPath', () => {
   it.each([
@@ -27,5 +27,24 @@ describe('uniquePath', () => {
     expect(uniquePath('a.typ', (p) => taken.has(p))).toBe('a 3.typ');
     expect(uniquePath('dir/x', (p) => taken.has(p))).toBe('dir/x 2');
     expect(uniquePath('new.typ', (p) => taken.has(p))).toBe('new.typ');
+  });
+});
+
+describe('フォルダ操作の補助', () => {
+  it('isInside: 自身と配下だけ（名前の前方一致は含まない）', () => {
+    expect(isInside('img', 'img')).toBe(true);
+    expect(isInside('img/a.png', 'img')).toBe(true);
+    expect(isInside('images/a.png', 'img')).toBe(false);
+  });
+
+  it('reparent: 配下のパスの先頭を付け替える', () => {
+    expect(reparent('img/a.png', 'img', 'assets/img')).toBe('assets/img/a.png');
+    expect(reparent('img', 'img', 'pics')).toBe('pics');
+    expect(reparent('images/a.png', 'img', 'pics')).toBe('images/a.png');
+  });
+
+  it('ancestorDirs', () => {
+    expect(ancestorDirs('a/b/c.typ')).toEqual(['a', 'a/b']);
+    expect(ancestorDirs('main.typ')).toEqual([]);
   });
 });
