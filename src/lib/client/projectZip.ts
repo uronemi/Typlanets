@@ -34,6 +34,8 @@ export interface ImportedProject {
 	entryFile?: string;
 	mode?: EditorMode;
 	slideAspect?: Project['slideAspect'];
+	/** 一覧での整理用フォルダ（一括書き出しのときだけ入れる） */
+	projectFolder?: string;
 }
 
 interface Manifest {
@@ -42,6 +44,8 @@ interface Manifest {
 	entryFile: string;
 	mode: EditorMode;
 	slideAspect?: Project['slideAspect'];
+	/** 一覧での整理用フォルダ（一括書き出しのときだけ入れる） */
+	projectFolder?: string;
 }
 
 const encoder = new TextEncoder();
@@ -65,13 +69,14 @@ function addFile(out: Zippable, path: string, file: ProjectFile) {
 	out[path] = [data, { level: file.kind === 'text' ? 6 : 0, mtime: toZipDate(file.updatedAt) }];
 }
 
-function addProject(out: Zippable, project: Project, prefix: string) {
+function addProject(out: Zippable, project: Project, prefix: string, withFolder = false) {
 	const manifest: Manifest = {
 		version: MANIFEST_VERSION,
 		name: project.name,
 		entryFile: project.entryFile,
 		mode: project.mode === 'slide' ? 'slide' : 'pdf',
-		...(project.slideAspect ? { slideAspect: project.slideAspect } : {})
+		...(project.slideAspect ? { slideAspect: project.slideAspect } : {}),
+		...(withFolder && project.projectFolder ? { projectFolder: project.projectFolder } : {})
 	};
 	out[prefix + MANIFEST_NAME] = [encoder.encode(JSON.stringify(manifest, null, 2) + '\n'), { level: 6 }];
 	for (const f of project.files) addFile(out, prefix + f.path, f);
@@ -105,7 +110,7 @@ export function buildProjectsZip(projects: Project[]): Uint8Array {
 		let folder = base;
 		for (let i = 2; used.has(folder); i += 1) folder = `${base} (${i})`;
 		used.add(folder);
-		addProject(out, project, `${folder}/`);
+		addProject(out, project, `${folder}/`, true);
 	}
 	return zipSync(out);
 }
@@ -120,6 +125,7 @@ function parseManifest(data: Uint8Array): Partial<Manifest> {
 		if (raw.slideAspect === '16:9' || raw.slideAspect === '4:3' || raw.slideAspect === 'custom') {
 			out.slideAspect = raw.slideAspect;
 		}
+		if (typeof raw.projectFolder === 'string') out.projectFolder = raw.projectFolder.trim().slice(0, 100) || undefined;
 		return out;
 	} catch {
 		return {};
@@ -217,7 +223,8 @@ export function parseProjectZip(bytes: Uint8Array, fallbackName: string): Import
 			preloadFolders,
 			entryFile: manifest.entryFile && files.some((f) => f.path === manifest.entryFile) ? manifest.entryFile : undefined,
 			mode: manifest.mode,
-			slideAspect: manifest.slideAspect
+			slideAspect: manifest.slideAspect,
+			projectFolder: manifest.projectFolder
 		});
 	}
 	if (projects.length === 0) throw new Error('zip の中に取り込めるファイルがありません。');

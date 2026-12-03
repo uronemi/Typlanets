@@ -37,6 +37,7 @@ function toPlainProject(project: Project): Project {
     preloadFolders: [...(project.preloadFolders ?? [])],
     mode: project.mode,
     slideAspect: project.slideAspect,
+    projectFolder: project.projectFolder,
     publishedArtifact: project.publishedArtifact
       ? { ...project.publishedArtifact }
       : undefined
@@ -56,6 +57,7 @@ export const indexedDbRepo: ProjectRepository = {
             name: p.name,
             fileCount: p.files.length,
             mode: (p.mode === 'slide' ? 'slide' : 'pdf') as EditorMode,
+            projectFolder: p.projectFolder,
             updatedAt: p.updatedAt
           }))
           .sort((a, b) => b.updatedAt - a.updatedAt);
@@ -102,6 +104,7 @@ export const indexedDbRepo: ProjectRepository = {
       preloadFiles: options?.preloadFiles ?? [],
       folders: options?.folders ?? [],
       preloadFolders: options?.preloadFolders ?? [],
+      projectFolder: options?.projectFolder,
       createdAt: now,
       updatedAt: now
     };
@@ -126,6 +129,23 @@ export const indexedDbRepo: ProjectRepository = {
     if (!project) return;
     project.name = name.trim() || project.name;
     await this.saveProject(project);
+  },
+
+  async setProjectFolder(ids: string[], folder: string | undefined): Promise<void> {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      for (const id of ids) {
+        const req = store.get(id);
+        req.onsuccess = () => {
+          const project = req.result as Project | undefined;
+          if (project) store.put({ ...project, projectFolder: folder });
+        };
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
   },
 
   async deleteProject(id: string): Promise<void> {

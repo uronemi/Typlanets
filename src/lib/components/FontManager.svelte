@@ -36,6 +36,7 @@
 	let userFonts = $state<UserFont[]>([]);
 	let loading = $state(true);
 	let uploading = $state(false);
+	let dragOver = $state(false);
 	let copied = $state('');
 	let savingDefault = $state(false);
 	/** 「フォント名を直接入力」を開いている分類と、その入力中の値 */
@@ -146,30 +147,52 @@
 		onFontsChanged?.();
 	}
 
-	async function upload(e: Event) {
-		const input = e.currentTarget as HTMLInputElement;
-		const file = input.files?.[0];
-		input.value = '';
-		if (!file) return;
-		if (!/\.(ttf|otf)$/i.test(file.name)) {
-			toast.error('.ttf または .otf ファイルを選択してください。');
-			return;
-		}
-		if (file.size > MAX_FILE_BYTES) {
-			toast.error('1 ファイルあたりの上限（15 MB）を超えています。');
-			return;
-		}
+	/** 選択・ドロップされたフォントを順に追加する（使えないファイルは飛ばして理由を表示する） */
+	async function addFonts(files: File[]) {
+		if (files.length === 0 || uploading) return;
 		uploading = true;
+		const added: string[] = [];
 		try {
-			const added = await addUserFont(file, 'latin');
+			for (const file of files) {
+				try {
+					if (!/\.(ttf|otf)$/i.test(file.name)) throw new Error('.ttf または .otf ファイルを選択してください。');
+					if (file.size > MAX_FILE_BYTES) throw new Error('1 ファイルあたりの上限（15 MB）を超えています。');
+					added.push((await addUserFont(file, 'latin')).family);
+				} catch (err) {
+					toast.error(`${file.name}: ${err instanceof Error ? err.message : '追加に失敗しました。'}`);
+				}
+			}
+			if (added.length === 0) return;
 			await refresh();
 			onFontsChanged?.();
-			toast.success(`「${added.family}」を追加しました。`);
-		} catch (err) {
-			toast.error(err instanceof Error ? err.message : `追加に失敗しました: ${String(err)}`);
+			toast.success(added.length === 1 ? `「${added[0]}」を追加しました。` : `${added.length} 件のフォントを追加しました。`);
 		} finally {
 			uploading = false;
 		}
+	}
+
+	function onFileChange(e: Event) {
+		const input = e.currentTarget as HTMLInputElement;
+		const files = Array.from(input.files ?? []);
+		input.value = '';
+		addFonts(files);
+	}
+
+	function onDragOver(e: DragEvent) {
+		if (!e.dataTransfer?.types.includes('Files')) return;
+		e.preventDefault();
+		dragOver = true;
+	}
+
+	function onDragLeave(e: DragEvent) {
+		if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) dragOver = false;
+	}
+
+	function onDrop(e: DragEvent) {
+		if (!e.dataTransfer?.types.includes('Files')) return;
+		e.preventDefault();
+		dragOver = false;
+		addFonts(Array.from(e.dataTransfer.files));
 	}
 
 	async function saveDefault(kind: DefaultFontKind, value: string | null): Promise<boolean> {
@@ -201,7 +224,8 @@
 	}
 </script>
 
-<div class="fm">
+<!-- 狙いを外してもブラウザがファイルを開かないよう、全体でドロップを受け付ける -->
+<div class="fm" role="group" aria-label="フォント" ondragover={onDragOver} ondragleave={onDragLeave} ondrop={onDrop}>
 	<section class="block">
 		<header>
 			<h3>新規プロジェクトの既定フォント</h3>
@@ -304,11 +328,12 @@
 				{/each}
 			</ul>
 		{/if}
-		<div class="upload">
-			<input bind:this={fileInput} type="file" accept=".ttf,.otf" hidden onchange={upload} />
+		<div class="upload" class:drop={dragOver}>
+			<input bind:this={fileInput} type="file" accept=".ttf,.otf" multiple hidden onchange={onFileChange} />
 			<Button size="sm" icon={Upload} loading={uploading} onclick={() => fileInput?.click()}>
 				手持ちのフォントを追加（.ttf / .otf）
 			</Button>
+			<span class="field-hint">ここにドロップしても追加できます。</span>
 			{#if session.state.authenticated}
 				<span class="field-hint">アカウントに保存され、他のブラウザでも使えます。</span>
 			{:else}
@@ -497,6 +522,14 @@
 		align-items: center;
 		flex-wrap: wrap;
 		gap: 10px;
+		padding: 12px;
+		border: 1px dashed var(--border-strong);
+		border-radius: var(--radius);
+	}
+
+	.upload.drop {
+		border-color: var(--accent);
+		background: var(--accent-soft);
 	}
 
 	.state {

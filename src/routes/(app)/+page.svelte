@@ -5,11 +5,16 @@
 	import {
 		ArrowDownUp,
 		ChevronDown,
+		ChevronRight,
 		Download,
 		Ellipsis,
 		FileArchive,
 		FileText,
 		FileUp,
+		Folder,
+		FolderInput,
+		FolderOpen,
+		FolderPlus,
 		FolderUp,
 		Pencil,
 		Plus,
@@ -32,6 +37,7 @@
 	import { projectRepo, type EditorMode, type ProjectFile, type ProjectSummary } from '#lib/storage/index.ts';
 	import { buildFontPreamble } from '#lib/fontCatalog.ts';
 	import { session } from '#lib/client/session.svelte.ts';
+	import { projectFolders } from '#lib/client/projectFolders.svelte.ts';
 	import { preferences } from '#lib/client/preferences.svelte.ts';
 	import { fetchAndCreateProjectFromGitHub } from '#lib/client/importGitHubProject.ts';
 	import {
@@ -62,7 +68,13 @@
 	let createOpen = $state(false);
 	let createName = $state('');
 	let createMode = $state<EditorMode>('pdf');
+	let createFolder = $state('');
 	let creating = $state(false);
+
+	let moving = $state<ProjectSummary | null>(null);
+	let moveTarget = $state('');
+	/** プロジェクトをドラッグ中に重なっているフォルダ（'' はフォルダの外） */
+	let dropTarget = $state<string | null>(null);
 
 	let importOpen = $state(false);
 	let importUrl = $state('');
@@ -79,11 +91,24 @@
 
 	const visible = $derived.by(() => {
 		const q = query.trim().toLowerCase();
-		const list = q ? projects.filter((p) => p.name.toLowerCase().includes(q)) : [...projects];
+		const list = q ? projects.filter((p) => `${p.name}\n${p.projectFolder ?? ''}`.toLowerCase().includes(q)) : [...projects];
 		return sort === 'name'
 			? list.sort((a, b) => a.name.localeCompare(b.name, 'ja'))
 			: list.sort((a, b) => b.updatedAt - a.updatedAt);
 	});
+
+	const searching = $derived(query.trim() !== '');
+	/** 検索中は、一致するプロジェクトのあるフォルダだけを開いた状態で見せる */
+	const groups = $derived(
+		projectFolders.list
+			.map((name) => ({
+				name,
+				items: visible.filter((p) => p.projectFolder === name),
+				open: searching || !projectFolders.collapsed.includes(name)
+			}))
+			.filter((g) => !searching || g.items.length > 0)
+	);
+	const ungrouped = $derived(visible.filter((p) => !p.projectFolder));
 
 	const AUTH_ERRORS: Record<string, string> = {
 		denied: 'GitHub でのサインインがキャンセルされました。',
@@ -94,7 +119,9 @@
 	};
 
 	async function refresh() {
-		projects = await projectRepo.listProjects();
+		const list = await projectRepo.listProjects();
+		projectFolders.load(list.flatMap((p) => (p.projectFolder ? [p.projectFolder] : [])));
+		projects = list;
 	}
 
 	async function loadLinks() {
@@ -143,9 +170,10 @@
 
 	/* ---------------- 作成・インポート ---------------- */
 
-	function openCreate(mode: EditorMode = 'pdf') {
+	function openCreate(mode: EditorMode = 'pdf', folder = '') {
 		createName = '';
 		createMode = mode;
+		createFolder = folder;
 		createOpen = true;
 	}
 
@@ -159,7 +187,12 @@
 			const created = await projectRepo.createProject(
 				createName.trim() || '無題のプロジェクト',
 				[{ path: 'main.typ', kind: 'text', content: preamble ? `${preamble}\n` : '', updatedAt: Date.now() }],
-				{ mode: createMode, slideAspect: createMode === 'slide' ? '16:9' : undefined, entryFile: 'main.typ' }
+				{
+					mode: createMode,
+					slideAspect: createMode === 'slide' ? '16:9' : undefined,
+					entryFile: 'main.typ',
+					projectFolder: createFolder || undefined
+				}
 			);
 			requestPersistence();
 			await goto(`/editor/${created.id}`);
@@ -242,7 +275,8 @@
 						entryFile: p.entryFile,
 						preloadFiles: p.preloadFiles,
 						folders: p.folders,
-						preloadFolders: p.preloadFolders
+						preloadFolders: p.preloadFolders,
+						projectFolder: p.projectFolder
 					})
 				);
 			}
@@ -282,6 +316,13 @@
 		}
 	}
 
+	const createMenu: MenuItem[] = [
+		{ label: 'ドキュメント', icon: FileText, onSelect: () => openCreate('pdf') },
+		{ label: 'スライド', icon: Presentation, onSelect: () => openCreate('slide') },
+		{ separator: true },
+		{ label: 'フォルダ', icon: FolderPlus, onSelect: () => newFolder() }
+	];
+
 	const importMenu: MenuItem[] = [
 		{ label: '.typ ファイルを開く', icon: FileUp, onSelect: () => fileInput?.click() },
 		{ label: 'フォルダを開く', icon: FolderUp, onSelect: () => folderInput?.click() },
@@ -296,6 +337,112 @@
 			}
 		}
 	];
+
+	/* ---------------- フォルダ ---------------- */
+
+	function validateFolder(current?: string) {
+		return (raw: string) => {
+			const name = raw.trim();
+			if (!name) return '名前を入力してください。';
+			if (name.length > 100) return '100 文字以内で入力してください。';
+			if (name !== current && projectFolders.list.includes(name)) return '同じ名前のフォルダがすでにあります。';
+			return null;
+		};
+	}
+
+	async function newFolder() {
+		const name = await dialogs.prompt({
+			title: '新しいフォルダ',
+			message: 'プロジェクトを整理するためのフォルダです。',
+			label: 'フォルダ名',
+			confirmLabel: '作成',
+			validate: validateFolder()
+		});
+		if (name === null) return;
+		query = '';
+		projectFolders.add(name.trim());
+	}
+
+	async function renameFolder(from: string) {
+		const raw = await dialogs.prompt({
+			title: 'フォルダの名前を変更',
+			label: 'フォルダ名',
+			defaultValue: from,
+			confirmLabel: '変更',
+			validate: validateFolder(from)
+		});
+		const to = raw?.trim();
+		if (!to || to === from) return;
+		await projectRepo.setProjectFolder(idsIn(from), to);
+		projectFolders.rename(from, to);
+		await refresh();
+	}
+
+	async function removeFolder(name: string) {
+		const ids = idsIn(name);
+		const ok = await dialogs.confirm({
+			title: `フォルダ「${name}」を削除しますか？`,
+			message: ids.length > 0 ? `中の ${ids.length} 件のプロジェクトは削除されず、フォルダの外に移ります。` : '空のフォルダです。',
+			confirmLabel: '削除',
+			danger: true
+		});
+		if (!ok) return;
+		await projectRepo.setProjectFolder(ids, undefined);
+		projectFolders.remove(name);
+		await refresh();
+	}
+
+	const idsIn = (folder: string) => projects.filter((p) => p.projectFolder === folder).map((p) => p.id);
+
+	async function moveTo(id: string, folder: string) {
+		const target = projects.find((p) => p.id === id);
+		if (!target || (target.projectFolder ?? '') === folder) return;
+		await projectRepo.setProjectFolder([id], folder || undefined);
+		if (folder) projectFolders.setCollapsed(folder, false);
+		await refresh();
+	}
+
+	async function submitMove(e: SubmitEvent) {
+		e.preventDefault();
+		if (!moving) return;
+		const id = moving.id;
+		moving = null;
+		await moveTo(id, moveTarget);
+	}
+
+	function folderMenu(name: string): MenuItem[] {
+		return [
+			{ label: 'このフォルダに新規プロジェクト', icon: Plus, onSelect: () => openCreate('pdf', name) },
+			{ label: '名前を変更', icon: Pencil, onSelect: () => renameFolder(name) },
+			{ separator: true },
+			{ label: '削除', icon: Trash2, danger: true, onSelect: () => removeFolder(name) }
+		];
+	}
+
+	const DRAG_TYPE = 'application/x-typlanets-project';
+
+	function onProjectDragStart(e: DragEvent, id: string) {
+		if (!e.dataTransfer) return;
+		e.dataTransfer.setData(DRAG_TYPE, id);
+		e.dataTransfer.effectAllowed = 'move'; // リンクの既定は「コピー／リンク」なので明示する
+	}
+
+	function onProjectDragOver(e: DragEvent, folder: string) {
+		if (!e.dataTransfer?.types.includes(DRAG_TYPE)) return;
+		e.preventDefault();
+		e.stopPropagation();
+		e.dataTransfer.dropEffect = 'move';
+		dropTarget = folder;
+	}
+
+	function onProjectDrop(e: DragEvent, folder: string) {
+		const id = e.dataTransfer?.getData(DRAG_TYPE);
+		if (!id) return;
+		e.preventDefault();
+		e.stopPropagation();
+		dropTarget = null;
+		moveTo(id, folder);
+	}
 
 	/* ---------------- プロジェクト操作 ---------------- */
 
@@ -364,6 +511,16 @@
 			{ label: '名前を変更', icon: Pencil, onSelect: () => rename(p) },
 			{ label: 'zip で書き出し', icon: Download, onSelect: () => exportZip(p) }
 		];
+		if (projectFolders.list.length > 0) {
+			items.push({
+				label: 'フォルダに移動',
+				icon: FolderInput,
+				onSelect: () => {
+					moveTarget = p.projectFolder ?? '';
+					moving = p;
+				}
+			});
+		}
 		if (session.state.authenticated) {
 			if (link) items.push({ label: 'GitHub に Push', icon: Upload, onSelect: () => push(p) });
 			items.push({
@@ -391,6 +548,54 @@
 <input bind:this={fileInput} type="file" accept=".typ,.txt" hidden onchange={openTypFile} />
 <input bind:this={folderInput} type="file" webkitdirectory multiple hidden onchange={openFolder} />
 <input bind:this={zipInput} type="file" accept=".zip,application/zip" hidden onchange={importZip} />
+
+{#snippet projectRow(p: ProjectSummary)}
+	{@const link = links[p.id]}
+	{@const status = pushingId === p.id ? 'syncing' : link?.syncStatus}
+	<li
+		class="row"
+		ondragstart={(e) => onProjectDragStart(e, p.id)}
+		ondragend={() => (dropTarget = null)}
+	>
+		<a class="row-link" href="/editor/{p.id}">
+			<span class="type-icon" class:slide={p.mode === 'slide'}>
+				{#if p.mode === 'slide'}<Presentation size={16} aria-label="スライド" />{:else}<FileText size={16} aria-label="ドキュメント" />{/if}
+			</span>
+			<span class="row-main">
+				<span class="row-name">{p.name}</span>
+				<span class="row-meta">
+					{p.mode === 'slide' ? 'スライド' : 'ドキュメント'} · {p.fileCount} ファイル
+					{#if link}
+						<span class="repo" title="{link.owner}/{link.repoName} ({link.branch})">
+							<Github size={11} aria-hidden={true} />{link.repoName}
+							{#if status}<span class="dot {status}" title={syncStatusLabel[status]}></span>{/if}
+						</span>
+					{/if}
+				</span>
+			</span>
+			<span class="row-time">{relativeTime(p.updatedAt)}</span>
+		</a>
+		<div class="row-actions">
+			{#if link && (status === 'dirty' || status === 'error' || status === 'conflict' || pushingId === p.id)}
+				<Button
+					variant="ghost"
+					size="sm"
+					icon={Upload}
+					loading={pushingId === p.id}
+					disabled={pushingId !== null}
+					onclick={() => push(p)}
+				>
+					Push
+				</Button>
+			{/if}
+			<Menu items={menuFor(p)} label="{p.name} の操作">
+				{#snippet trigger(props)}
+					<button type="button" class="row-menu" {...props}><Ellipsis size={16} aria-hidden={true} /></button>
+				{/snippet}
+			</Menu>
+		</div>
+	</li>
+{/snippet}
 
 <div class="page">
 	{#if authError}
@@ -430,13 +635,17 @@
 					</button>
 				{/snippet}
 			</Menu>
-			<Button variant="primary" icon={Plus} onclick={() => openCreate()}>新規プロジェクト</Button>
+			<Menu items={createMenu} label="新規作成">
+				{#snippet trigger(props)}
+					<Button variant="primary" icon={Plus} iconRight={ChevronDown} {...props}>新規作成</Button>
+				{/snippet}
+			</Menu>
 		</div>
 	</div>
 
 	{#if loading}
 		<div class="state"><Spinner /> 読み込み中…</div>
-	{:else if projects.length === 0}
+	{:else if projects.length === 0 && projectFolders.list.length === 0}
 		<div class="empty">
 			<div class="empty-mark" aria-hidden="true">
 				<svg viewBox="0 0 64 64" width="56" height="56">
@@ -445,7 +654,7 @@
 				</svg>
 			</div>
 			<h2>最初のプロジェクトを作りましょう</h2>
-			<p class="muted">ドキュメントでもスライドでも、テンプレートからすぐに書き始められます。</p>
+			<p class="muted">ドキュメントでもスライドでも、すぐに書き始められます。</p>
 			<div class="empty-actions">
 				<Button variant="primary" icon={Plus} onclick={() => openCreate()}>新規プロジェクト</Button>
 				<Button icon={FileUp} onclick={() => fileInput?.click()}>.typ ファイルを開く</Button>
@@ -466,52 +675,56 @@
 			</label>
 		</div>
 
-		{#if visible.length === 0}
+		{#if searching && visible.length === 0}
 			<p class="state">「{query}」に一致するプロジェクトはありません。</p>
 		{:else}
-			<ul class="list">
-				{#each visible as p (p.id)}
-					{@const link = links[p.id]}
-					{@const status = pushingId === p.id ? 'syncing' : link?.syncStatus}
-					<li class="row">
-						<a class="row-link" href="/editor/{p.id}">
-							<span class="type-icon" class:slide={p.mode === 'slide'}>
-								{#if p.mode === 'slide'}<Presentation size={16} aria-label="スライド" />{:else}<FileText size={16} aria-label="ドキュメント" />{/if}
-							</span>
-							<span class="row-main">
-								<span class="row-name">{p.name}</span>
-								<span class="row-meta">
-									{p.mode === 'slide' ? 'スライド' : 'ドキュメント'} · {p.fileCount} ファイル
-									{#if link}
-										<span class="repo" title="{link.owner}/{link.repoName} ({link.branch})">
-											<Github size={11} aria-hidden={true} />{link.repoName}
-											{#if status}<span class="dot {status}" title={syncStatusLabel[status]}></span>{/if}
-										</span>
-									{/if}
-								</span>
-							</span>
-							<span class="row-time">{relativeTime(p.updatedAt)}</span>
-						</a>
-						<div class="row-actions">
-							{#if link && (status === 'dirty' || status === 'error' || status === 'conflict' || pushingId === p.id)}
-								<Button
-									variant="ghost"
-									size="sm"
-									icon={Upload}
-									loading={pushingId === p.id}
-									disabled={pushingId !== null}
-									onclick={() => push(p)}
-								>
-									Push
-								</Button>
-							{/if}
-							<Menu items={menuFor(p)} label="{p.name} の操作">
-								{#snippet trigger(props)}
-									<button type="button" class="row-menu" {...props}><Ellipsis size={16} aria-hidden={true} /></button>
-								{/snippet}
-							</Menu>
+			<ul
+				class="list"
+				class:drop={dropTarget === ''}
+				ondragover={(e) => onProjectDragOver(e, '')}
+				ondrop={(e) => onProjectDrop(e, '')}
+			>
+				{#each groups as g (g.name)}
+					<li
+						class="folder"
+						class:drop={dropTarget === g.name}
+						ondragover={(e) => onProjectDragOver(e, g.name)}
+						ondrop={(e) => onProjectDrop(e, g.name)}
+					>
+						<div class="folder-head">
+							<button
+								type="button"
+								class="folder-toggle"
+								aria-expanded={g.open}
+								disabled={searching}
+								onclick={() => projectFolders.setCollapsed(g.name, g.open)}
+							>
+								<span class="chev" class:open={g.open}><ChevronRight size={14} aria-hidden={true} /></span>
+								{#if g.open}<FolderOpen size={16} aria-hidden={true} />{:else}<Folder size={16} aria-hidden={true} />{/if}
+								<span class="row-name">{g.name}</span>
+								<span class="folder-count">{g.items.length}</span>
+							</button>
+							<div class="row-actions">
+								<Menu items={folderMenu(g.name)} label="フォルダ {g.name} の操作">
+									{#snippet trigger(props)}
+										<button type="button" class="row-menu" {...props}><Ellipsis size={16} aria-hidden={true} /></button>
+									{/snippet}
+								</Menu>
+							</div>
 						</div>
+						{#if g.open}
+							<ul class="folder-items">
+								{#each g.items as p (p.id)}
+									{@render projectRow(p)}
+								{:else}
+									<li class="folder-empty">空のフォルダです。プロジェクトをここにドラッグして移動できます。</li>
+								{/each}
+							</ul>
+						{/if}
 					</li>
+				{/each}
+				{#each ungrouped as p (p.id)}
+					{@render projectRow(p)}
 				{/each}
 			</ul>
 		{/if}
@@ -523,6 +736,28 @@
 		{/if}
 	{/if}
 </div>
+
+{#snippet folderSelect(value: string, onChange: (value: string) => void)}
+	<select class="select" {value} onchange={(e) => onChange(e.currentTarget.value)}>
+		<option value="">なし</option>
+		{#each projectFolders.list as name (name)}
+			<option value={name}>{name}</option>
+		{/each}
+	</select>
+{/snippet}
+
+<Modal open={moving !== null} title="フォルダに移動" description={moving?.name} onClose={() => (moving = null)}>
+	<form id="move-form" class="form" onsubmit={submitMove}>
+		<label class="field">
+			<span class="field-label">移動先</span>
+			{@render folderSelect(moveTarget, (v) => (moveTarget = v))}
+		</label>
+	</form>
+	{#snippet footer()}
+		<Button onclick={() => (moving = null)}>キャンセル</Button>
+		<Button variant="primary" type="submit" form="move-form">移動</Button>
+	{/snippet}
+</Modal>
 
 <Modal open={createOpen} title="新規プロジェクト" onClose={() => (createOpen = false)}>
 	<form id="create-form" class="form" onsubmit={create}>
@@ -547,6 +782,12 @@
 				あとから切り替えることもできます。
 			</span>
 		</div>
+		{#if projectFolders.list.length > 0}
+			<label class="field">
+				<span class="field-label">フォルダ</span>
+				{@render folderSelect(createFolder, (v) => (createFolder = v))}
+			</label>
+		{/if}
 	</form>
 	{#snippet footer()}
 		<Button onclick={() => (createOpen = false)}>キャンセル</Button>
@@ -781,6 +1022,77 @@
 		border-radius: var(--radius);
 		background: var(--surface);
 		overflow: hidden;
+	}
+
+	.list.drop,
+	.folder.drop {
+		background: var(--accent-soft);
+	}
+
+	.folder {
+		border-bottom: 1px solid var(--border);
+	}
+
+	.folder:last-child {
+		border-bottom: none;
+	}
+
+	.folder-head {
+		display: flex;
+		align-items: center;
+	}
+
+	.folder-head:hover {
+		background: var(--surface-2);
+	}
+
+	.folder-toggle {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 12px 8px 12px 14px;
+		border: none;
+		background: none;
+		color: var(--text);
+		text-align: left;
+	}
+
+	.folder-toggle :global(svg) {
+		flex: none;
+		color: var(--text-muted);
+	}
+
+	.folder-toggle:focus-visible {
+		box-shadow: inset var(--focus-ring);
+	}
+
+	.chev {
+		display: inline-flex;
+		transition: transform 0.12s;
+	}
+
+	.chev.open {
+		transform: rotate(90deg);
+	}
+
+	.folder-count {
+		color: var(--text-subtle);
+		font-size: var(--fs-sm);
+	}
+
+	.folder-items {
+		margin: 0;
+		padding: 0 0 0 22px;
+		list-style: none;
+		border-top: 1px solid var(--border);
+	}
+
+	.folder-empty {
+		padding: 12px 16px;
+		color: var(--text-subtle);
+		font-size: var(--fs-sm);
 	}
 
 	.row {

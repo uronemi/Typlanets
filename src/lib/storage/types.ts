@@ -37,6 +37,8 @@ export interface Project {
   /** 明示的に作ったフォルダ（空のフォルダを残すため。ファイルのあるフォルダはパスから分かる） */
   folders?: string[];
   preloadFolders?: string[];
+  /** プロジェクト一覧での整理用フォルダ（未設定ならフォルダなし） */
+  projectFolder?: string;
   publishedArtifact?: PublishArtifactResult;
   createdAt: number;
   updatedAt: number;
@@ -50,6 +52,7 @@ export interface CreateProjectOptions {
   preloadFiles?: ProjectFile[];
   folders?: string[];
   preloadFolders?: string[];
+  projectFolder?: string;
 }
 
 export interface ProjectSummary {
@@ -57,6 +60,7 @@ export interface ProjectSummary {
   name: string;
   fileCount: number;
   mode: EditorMode;
+  projectFolder?: string;
   updatedAt: number;
 }
 
@@ -74,5 +78,7 @@ export interface ProjectRepository {
   ): Promise<Project>;
   saveProject(project: Project): Promise<void>;
   renameProject(id: string, name: string): Promise<void>;
+  /** 一覧での整理用フォルダを変える（更新日時は変えない）。undefined ならフォルダから出す */
+  setProjectFolder(ids: string[], folder: string | undefined): Promise<void>;
   deleteProject(id: string): Promise<void>;
 }

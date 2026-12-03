@@ -47,6 +47,12 @@ describe('projectZip', () => {
 		expect(list.every((p) => p.files.length === 2)).toBe(true);
 	});
 
+	it('整理用フォルダは一括書き出しでだけ引き継ぐ', () => {
+		const project = makeProject('A', { projectFolder: '2026 春学期' });
+		expect(parseProjectZip(buildProjectsZip([project]), 'x')[0].projectFolder).toBe('2026 春学期');
+		expect(parseProjectZip(buildProjectZip(project), 'x')[0].projectFolder).toBeUndefined();
+	});
+
 	it('設定のない zip は 1 つのラッパーフォルダを外し、ゴミファイルや危険なパスは無視する', () => {
 		const zip = zipSync({
 			'proj/main.typ': strToU8('= A'),
