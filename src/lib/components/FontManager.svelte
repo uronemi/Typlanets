@@ -4,6 +4,7 @@
 	import Button from '#lib/ui/Button.svelte';
 	import IconButton from '#lib/ui/IconButton.svelte';
 	import Badge from '#lib/ui/Badge.svelte';
+	import SegmentedControl from '#lib/ui/SegmentedControl.svelte';
 	import Spinner from '#lib/ui/Spinner.svelte';
 	import { toast } from '#lib/ui/toast.svelte.ts';
 	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
@@ -38,6 +39,8 @@
 	let userFonts = $state<UserFont[]>([]);
 	let loading = $state(true);
 	let uploading = $state(false);
+	/** 追加するフォントの保存先。保存せず、毎回サーバーに送らない側から始める */
+	let target = $state<'local' | 'sync'>('local');
 	let dragOver = $state(false);
 	let copied = $state('');
 	let savingDefault = $state(false);
@@ -53,7 +56,7 @@
 		label: string;
 		family: string;
 		category: CatalogFontCategory;
-		kind: '標準' | 'アップロード';
+		kind: '標準' | '同期' | 'このブラウザのみ';
 		note?: string;
 		remove?: () => Promise<void>;
 	}
@@ -83,7 +86,7 @@
 				label: f.fileName.replace(FONT_FILE_RE, ''),
 				family,
 				category: f.category,
-				kind: 'アップロード' as const,
+				kind: f.cloudId ? ('同期' as const) : ('このブラウザのみ' as const),
 				remove: i === 0 ? () => removeUploaded(f) : undefined
 			}))
 		)
@@ -143,26 +146,53 @@
 	async function removeUploaded(font: UserFont) {
 		const ok = await dialogs.confirm({
 			title: `「${font.family}」を削除しますか？`,
+			message: font.cloudId ? 'サーバーに保存したコピーも削除され、他の端末でも使えなくなります。' : undefined,
 			confirmLabel: '削除',
 			danger: true
 		});
 		if (!ok) return;
-		await deleteUserFont(font.id);
+		try {
+			await deleteUserFont(font.id);
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : '削除できませんでした。');
+			return;
+		}
 		await refresh();
 		onFontsChanged?.();
+	}
+
+	function confirmSync(files: File[]): Promise<boolean> {
+		return dialogs.confirm({
+			title: 'フォントをサーバーに保存して同期しますか？',
+			message: [
+				files.map((f) => f.name).join('\n'),
+				'フォントファイルはサーバーに複製され、他の端末にもダウンロードされます。ライセンスがサーバーへの保存と複数端末での利用を許可しているか確認してください。',
+				'OS に付属するフォント（macOS の筑紫丸ゴシックやヒラギノなど）は同期せず、「このブラウザのみ」で追加してください。'
+			].join('\n\n'),
+			confirmLabel: '確認して同期'
+		});
 	}
 
 	/** 選択・ドロップされたフォントを順に追加する（使えないファイルは飛ばして理由を表示する） */
 	async function addFonts(files: File[]) {
 		if (files.length === 0 || uploading) return;
+		const sync = session.state.authenticated && target === 'sync';
 		uploading = true;
 		const added: string[] = [];
 		try {
-			for (const file of files) {
+			const usable = files.filter((file) => {
+				const problem = !FONT_FILE_RE.test(file.name)
+					? '.ttf / .otf / .ttc / .otc ファイルを選択してください。'
+					: file.size > MAX_FILE_BYTES
+						? '1 ファイルあたりの上限（15 MB）を超えています。'
+						: null;
+				if (problem) toast.error(`${file.name}: ${problem}`);
+				return !problem;
+			});
+			if (usable.length === 0 || (sync && !(await confirmSync(usable)))) return;
+			for (const file of usable) {
 				try {
-					if (!FONT_FILE_RE.test(file.name)) throw new Error('.ttf / .otf / .ttc / .otc ファイルを選択してください。');
-					if (file.size > MAX_FILE_BYTES) throw new Error('1 ファイルあたりの上限（15 MB）を超えています。');
-					added.push((await addUserFont(file, 'latin')).family);
+					added.push((await addUserFont(file, 'latin', { sync })).family);
 				} catch (err) {
 					toast.error(`${file.name}: ${err instanceof Error ? err.message : '追加に失敗しました。'}`);
 				}
@@ -334,15 +364,28 @@
 			</ul>
 		{/if}
 		<div class="upload" class:drop={dragOver}>
+			{#if session.state.authenticated}
+				<SegmentedControl
+					label="追加するフォントの保存先"
+					size="sm"
+					value={target}
+					onChange={(v) => (target = v)}
+					disabled={uploading}
+					options={[
+						{ value: 'local', label: 'このブラウザのみ' },
+						{ value: 'sync', label: '他の端末と同期' }
+					]}
+				/>
+			{/if}
 			<input bind:this={fileInput} type="file" accept=".ttf,.otf,.ttc,.otc" multiple hidden onchange={onFileChange} />
 			<Button size="sm" icon={Upload} loading={uploading} onclick={() => fileInput?.click()}>
 				手持ちのフォントを追加（.ttf / .otf / .ttc / .otc）
 			</Button>
 			<span class="field-hint">ここにドロップしても追加できます。</span>
-			{#if session.state.authenticated}
-				<span class="field-hint">アカウントに保存され、他のブラウザでも使えます。</span>
+			{#if session.state.authenticated && target === 'sync'}
+				<span class="field-hint">サーバーにも保存され、他の端末でも使えます。</span>
 			{:else}
-				<span class="field-hint">このブラウザに保存されます。</span>
+				<span class="field-hint">このブラウザにだけ保存され、サーバーには送信されません。</span>
 			{/if}
 		</div>
 	</section>

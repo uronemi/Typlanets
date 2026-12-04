@@ -150,7 +150,30 @@ export function familiesOf(font: UserFont): string[] {
 	return [...new Set([font.family, ...readFamilyNames(new Uint8Array(font.bytes), font.fileName)])];
 }
 
-export async function addUserFont(file: File, category: FontCategory): Promise<UserFont> {
+/** サーバー（R2）にアップロードして常駐登録する。失敗は例外にする */
+async function uploadResidentFont(file: File, family: string): Promise<{ id: string; familyName: string }> {
+	const fd = new FormData();
+	fd.append('file', file);
+	fd.append('familyName', family);
+	let res: Response;
+	try {
+		res = await fetch('/api/fonts/resident/upload', { method: 'POST', body: fd });
+	} catch {
+		throw new Error('サーバーに接続できないため、同期できませんでした。');
+	}
+	const body = (await res.json().catch(() => ({}))) as {
+		font?: { id: string; familyName: string };
+		error?: string;
+	};
+	if (!res.ok || !body.font) throw new Error(body.error ?? `同期できませんでした（HTTP ${res.status}）。`);
+	return body.font;
+}
+
+/**
+ * 手持ちのフォントを追加する。sync が false ならこのブラウザ（IndexedDB）にだけ保存し、サーバーには何も送らない。
+ * sync が true ならサーバーにも保存する（cloudId が付き、他の端末にも同期される）。
+ */
+export async function addUserFont(file: File, category: FontCategory, { sync }: { sync: boolean }): Promise<UserFont> {
 	if (!FONT_FILE_RE.test(file.name)) {
 		throw new Error('.ttf / .otf / .ttc / .otc ファイルを選択してください。');
 	}
@@ -162,37 +185,13 @@ export async function addUserFont(file: File, category: FontCategory): Promise<U
 			? crypto.randomUUID()
 			: `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
-	let cloudId: string | undefined;
-	let finalFamily = family;
-
-	// ログイン中なら R2 へアップロードしてクラウド常駐登録する
-	try {
-		const fd = new FormData();
-		fd.append('file', file);
-		fd.append('familyName', family);
-		const res = await fetch('/api/fonts/resident/upload', { method: 'POST', body: fd });
-		if (res.ok) {
-			const data = (await res.json()) as {
-				font?: { id: string; familyName: string };
-			};
-			if (data.font) {
-				cloudId = data.font.id;
-				finalFamily = data.font.familyName;
-			}
-		} else if (res.status !== 401) {
-			const errBody = (await res.json().catch(() => ({}))) as { error?: string };
-			if (errBody.error) throw new Error(errBody.error);
-		}
-	} catch (err) {
-		if (err instanceof Error && err.message.includes('MB')) {
-			throw err;
-		}
-	}
+	const uploaded = sync ? await uploadResidentFont(file, family) : undefined;
+	const cloudId = uploaded?.id;
 
 	const item: UserFont = {
 		id: cloudId ? `cloud:${cloudId}` : localId,
 		cloudId,
-		family: finalFamily,
+		family: uploaded?.familyName ?? family,
 		category,
 		fileName: file.name,
 		size: file.size,
@@ -281,9 +280,23 @@ export async function updateUserFont(
 	});
 }
 
+/** サーバー（R2）の常駐登録を削除する。すでにない場合（404）は成功とみなし、それ以外の失敗は例外にする */
+async function deleteResidentFont(cloudId: string): Promise<void> {
+	let res: Response;
+	try {
+		res = await fetch(`/api/fonts/resident/${encodeURIComponent(cloudId)}`, { method: 'DELETE' });
+	} catch {
+		throw new Error('サーバーに接続できないため、削除できませんでした。');
+	}
+	if (res.ok || res.status === 404) return;
+	if (res.status === 401) throw new Error('同期したフォントを削除するにはサインインしてください。');
+	throw new Error(`削除できませんでした（HTTP ${res.status}）。`);
+}
+
+/** 同期したフォントはサーバーから先に削除する（失敗したのに手元だけ消すと、次の同期で戻ってしまう） */
 export async function deleteUserFont(id: string): Promise<void> {
-	const all = await listUserFonts();
-	const target = all.find((f) => f.id === id);
+	const target = (await listUserFonts()).find((f) => f.id === id);
+	if (target?.cloudId) await deleteResidentFont(target.cloudId);
 
 	const db = await openDb();
 	await new Promise<void>((resolve, reject) => {
@@ -292,12 +305,6 @@ export async function deleteUserFont(id: string): Promise<void> {
 		tx.oncomplete = () => resolve();
 		tx.onerror = () => reject(tx.error);
 	});
-
-	if (target?.cloudId) {
-		await fetch(`/api/fonts/resident/${encodeURIComponent(target.cloudId)}`, {
-			method: 'DELETE'
-		}).catch(() => {});
-	}
 }
 
 export async function getUserFontBytes(): Promise<Uint8Array[]> {
