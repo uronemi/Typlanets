@@ -29,6 +29,7 @@
 	import IconButton from '#lib/ui/IconButton.svelte';
 	import Banner from '#lib/ui/Banner.svelte';
 	import Modal from '#lib/ui/Modal.svelte';
+	import Logo from '#lib/components/Logo.svelte';
 	import Menu, { type MenuItem } from '#lib/ui/Menu.svelte';
 	import SegmentedControl from '#lib/ui/SegmentedControl.svelte';
 	import Spinner from '#lib/ui/Spinner.svelte';
@@ -705,10 +706,7 @@
 	{:else if projects.length === 0 && projectFolders.list.length === 0}
 		<div class="empty">
 			<div class="empty-mark" aria-hidden="true">
-				<svg viewBox="0 0 64 64" width="56" height="56">
-					<circle cx="32" cy="32" r="13" fill="currentColor" opacity="0.9" />
-					<ellipse cx="32" cy="32" rx="27" ry="9" fill="none" stroke="currentColor" stroke-width="2" opacity="0.45" transform="rotate(-22 32 32)" />
-				</svg>
+				<Logo size={64} wordmark={false} />
 			</div>
 			<h2>最初のプロジェクトを作りましょう</h2>
 			<p class="muted">ドキュメントでもスライドでも、すぐに書き始められます。</p>
