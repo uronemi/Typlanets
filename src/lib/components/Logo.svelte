@@ -1,4 +1,6 @@
 <script lang="ts">
+	import wordmarkImage from '#lib/assets/Typlanets_logo.png';
+
 	let { size = 22, wordmark = true }: { size?: number; wordmark?: boolean } = $props();
 	const maskId = $props.id();
 </script>
@@ -14,7 +16,8 @@
 		<circle cx="16" cy="16" r="7" fill="currentColor" mask="url(#{maskId})" />
 		<path d="M3 16A13 4.6 0 0 0 29 16" fill="none" stroke="currentColor" stroke-opacity="0.55" stroke-width="1.8" transform="rotate(-22 16 16)" />
 	</svg>
-	{#if wordmark}<span class="word">Typlanets</span>{/if}
+	<!-- ロゴ画像は発光する淡色なので、暗い背景の上で使う -->
+	{#if wordmark}<img class="word" src={wordmarkImage} alt="Typlanets" width="159" height="56" />{/if}
 </span>
 
 <style>
@@ -26,8 +29,8 @@
 	}
 
 	.word {
-		font-weight: 600;
-		font-size: 15px;
-		letter-spacing: -0.01em;
+		display: block;
+		/* 画像の周りの透明な余白は、レイアウト上は詰める */
+		margin: -9px -10px -9px 0;
 	}
 </style>
