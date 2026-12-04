@@ -1,3 +1,11 @@
+/** 追加できるフォントファイルの拡張子（.ttc / .otc は複数の書体をまとめたコレクション） */
+export const FONT_FILE_RE = /\.(ttf|otf|ttc|otc)$/i;
+
+export function fontContentType(fileName: string): string {
+	if (/\.(ttc|otc)$/i.test(fileName)) return 'font/collection';
+	return /\.otf$/i.test(fileName) ? 'font/otf' : 'font/ttf';
+}
+
 function decodeNameString(
 	view: DataView,
 	offset: number,
@@ -25,18 +33,37 @@ function normalizeTypstFamily(name: string): string {
 	return stripped.length > 0 ? stripped : name;
 }
 
-export function readFamilyName(bytes: Uint8Array, fallbackFileName: string): string {
-	const fallback = fallbackFileName.replace(/\.(ttf|otf)$/i, '');
-	if (bytes.byteLength < 12) return normalizeTypstFamily(fallback);
+/** 各書体のテーブル一覧の開始位置（コレクションなら書体の数だけ、通常のフォントなら先頭の 1 つ） */
+function faceOffsets(view: DataView): number[] {
+	if (view.byteLength < 12 || view.getUint32(0, false) !== 0x74746366 /* 'ttcf' */) return [0];
+	const count = Math.min(view.getUint32(8, false), Math.floor((view.byteLength - 12) / 4));
+	return Array.from({ length: count }, (_, i) => view.getUint32(12 + i * 4, false));
+}
 
+/** ファイルに含まれる書体名をすべて返す（重複なし・1 つ以上） */
+export function readFamilyNames(bytes: Uint8Array, fallbackFileName: string): string[] {
 	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-	const numTables = view.getUint16(4, false);
-	if (12 + numTables * 16 > bytes.byteLength) return normalizeTypstFamily(fallback);
+	const names = faceOffsets(view).flatMap((offset) => readFaceFamily(bytes, view, offset) ?? []);
+	// "." で始まる名前は OS 内部用の書体
+	const visible = names.filter((n) => !n.startsWith('.'));
+	const found = visible.length > 0 ? visible : names;
+	if (found.length === 0) found.push(fallbackFileName.replace(FONT_FILE_RE, ''));
+	return [...new Set(found.map(normalizeTypstFamily))];
+}
+
+export function readFamilyName(bytes: Uint8Array, fallbackFileName: string): string {
+	return readFamilyNames(bytes, fallbackFileName)[0];
+}
+
+function readFaceFamily(bytes: Uint8Array, view: DataView, faceOffset: number): string | null {
+	if (faceOffset + 12 > bytes.byteLength) return null;
+	const numTables = view.getUint16(faceOffset + 4, false);
+	if (faceOffset + 12 + numTables * 16 > bytes.byteLength) return null;
 
 	let nameOffset = 0;
 	let nameLength = 0;
 	for (let i = 0; i < numTables; i++) {
-		const rec = 12 + i * 16;
+		const rec = faceOffset + 12 + i * 16;
 		const tag = String.fromCharCode(
 			view.getUint8(rec),
 			view.getUint8(rec + 1),
@@ -50,7 +77,7 @@ export function readFamilyName(bytes: Uint8Array, fallbackFileName: string): str
 		}
 	}
 
-	if (!nameOffset || nameOffset + 6 > bytes.byteLength) return normalizeTypstFamily(fallback);
+	if (!nameOffset || nameOffset + 6 > bytes.byteLength) return null;
 
 	const count = view.getUint16(nameOffset + 2, false);
 	const stringOffset = view.getUint16(nameOffset + 4, false);
@@ -87,6 +114,5 @@ export function readFamilyName(bytes: Uint8Array, fallbackFileName: string): str
 		}
 	}
 
-	const raw = byId.get(16)?.text || byId.get(1)?.text || fallback;
-	return normalizeTypstFamily(raw);
+	return byId.get(16)?.text || byId.get(1)?.text || null;
 }

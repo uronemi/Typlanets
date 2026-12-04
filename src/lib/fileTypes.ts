@@ -28,6 +28,8 @@ const BINARY_MIME_MAP: Record<string, string> = {
   '.pdf': 'application/pdf',
   '.ttf': 'font/ttf',
   '.otf': 'font/otf',
+  '.ttc': 'font/collection',
+  '.otc': 'font/collection',
   '.woff': 'font/woff',
   '.woff2': 'font/woff2'
 };

@@ -1,8 +1,6 @@
 import { DISTRIBUTED_FONTS, type DistributedFontEntry } from './fontCatalog';
-import { readFamilyName } from './fontName';
+import { FONT_FILE_RE, readFamilyName, readFamilyNames } from './fontName';
 import { openCachedDb } from './storage/idb';
-
-export { readFamilyName };
 
 export type FontCategory = 'latin' | 'ja' | 'math';
 export type UserFontSource = 'local' | 'catalog';
@@ -146,9 +144,15 @@ export async function syncResidentFontsWithCloud(): Promise<UserFont[]> {
 	return listUserFonts();
 }
 
+/** フォントファイルで使える書体名（コレクション .ttc / .otc では複数になる） */
+export function familiesOf(font: UserFont): string[] {
+	if (!/\.(ttc|otc)$/i.test(font.fileName)) return [font.family];
+	return [...new Set([font.family, ...readFamilyNames(new Uint8Array(font.bytes), font.fileName)])];
+}
+
 export async function addUserFont(file: File, category: FontCategory): Promise<UserFont> {
-	if (!/\.(ttf|otf)$/i.test(file.name)) {
-		throw new Error('.ttf または .otf ファイルを選択してください。');
+	if (!FONT_FILE_RE.test(file.name)) {
+		throw new Error('.ttf / .otf / .ttc / .otc ファイルを選択してください。');
 	}
 	const buf = await file.arrayBuffer();
 	const bytes = new Uint8Array(buf);

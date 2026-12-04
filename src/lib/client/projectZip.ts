@@ -14,6 +14,7 @@ import { unzipSync, zipSync, type Zippable } from 'fflate';
 import type { EditorMode, Project, ProjectFile } from '../storage/types';
 import { isTextPath, mimeTypeOf } from '../fileTypes';
 import { ancestorDirs, normalizeProjectPath } from '../paths';
+import { normalizeFolderPath } from './folderPaths';
 
 export const MANIFEST_NAME = '.typlanets.json';
 const PRELOAD_DIR = '.typlanets/preload/';
@@ -125,7 +126,7 @@ function parseManifest(data: Uint8Array): Partial<Manifest> {
 		if (raw.slideAspect === '16:9' || raw.slideAspect === '4:3' || raw.slideAspect === 'custom') {
 			out.slideAspect = raw.slideAspect;
 		}
-		if (typeof raw.projectFolder === 'string') out.projectFolder = raw.projectFolder.trim().slice(0, 100) || undefined;
+		if (typeof raw.projectFolder === 'string') out.projectFolder = normalizeFolderPath(raw.projectFolder.slice(0, 1000));
 		return out;
 	} catch {
 		return {};

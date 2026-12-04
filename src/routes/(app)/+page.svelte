@@ -37,6 +37,7 @@
 	import { projectRepo, type EditorMode, type ProjectFile, type ProjectSummary } from '#lib/storage/index.ts';
 	import { buildFontPreamble } from '#lib/fontCatalog.ts';
 	import { session } from '#lib/client/session.svelte.ts';
+	import { buildFolderTree, liftOut, normalizeFolderPath, type FolderNode } from '#lib/client/folderPaths.ts';
 	import { projectFolders } from '#lib/client/projectFolders.svelte.ts';
 	import { preferences } from '#lib/client/preferences.svelte.ts';
 	import { fetchAndCreateProjectFromGitHub } from '#lib/client/importGitHubProject.ts';
@@ -49,7 +50,7 @@
 		type PushConflictInfo
 	} from '#lib/client/github.ts';
 	import { browserFileToProjectFile } from '#lib/preloadFiles.ts';
-	import { normalizeProjectPath } from '#lib/paths.ts';
+	import { basename, isInside, normalizeProjectPath, reparent } from '#lib/paths.ts';
 	import { buildProjectZip, buildProjectsZip, parseProjectZip, safeFileName } from '#lib/client/projectZip.ts';
 	import { downloadBytes } from '#lib/client/download.ts';
 	import GitHubLinkDialog from '#lib/components/GitHubLinkDialog.svelte';
@@ -99,15 +100,8 @@
 
 	const searching = $derived(query.trim() !== '');
 	/** 検索中は、一致するプロジェクトのあるフォルダだけを開いた状態で見せる */
-	const groups = $derived(
-		projectFolders.list
-			.map((name) => ({
-				name,
-				items: visible.filter((p) => p.projectFolder === name),
-				open: searching || !projectFolders.collapsed.includes(name)
-			}))
-			.filter((g) => !searching || g.items.length > 0)
-	);
+	const folderTree = $derived(buildFolderTree(projectFolders.list, visible));
+	const shownFolders = (nodes: FolderNode<ProjectSummary>[]) => (searching ? nodes.filter((n) => n.total > 0) : nodes);
 	const ungrouped = $derived(visible.filter((p) => !p.projectFolder));
 
 	const AUTH_ERRORS: Record<string, string> = {
@@ -119,7 +113,10 @@
 	};
 
 	async function refresh() {
-		const list = await projectRepo.listProjects();
+		const list = (await projectRepo.listProjects()).map((p) => ({
+			...p,
+			projectFolder: normalizeFolderPath(p.projectFolder)
+		}));
 		projectFolders.load(list.flatMap((p) => (p.projectFolder ? [p.projectFolder] : [])));
 		projects = list;
 	}
@@ -340,65 +337,79 @@
 
 	/* ---------------- フォルダ ---------------- */
 
-	function validateFolder(current?: string) {
+	function validateFolder({ parent = '', current }: { parent?: string; current?: string } = {}) {
 		return (raw: string) => {
-			const name = raw.trim();
+			const name = normalizeFolderPath(raw);
 			if (!name) return '名前を入力してください。';
-			if (name.length > 100) return '100 文字以内で入力してください。';
-			if (name !== current && projectFolders.list.includes(name)) return '同じ名前のフォルダがすでにあります。';
+			if (name.split('/').some((part) => part.length > 100)) return '100 文字以内で入力してください。';
+			const path = parent ? `${parent}/${name}` : name;
+			if (path === current) return null;
+			if (current && isInside(path, current)) return 'フォルダを自分自身の中には移動できません。';
+			if (projectFolders.list.includes(path)) return '同じ名前のフォルダがすでにあります。';
 			return null;
 		};
 	}
 
-	async function newFolder() {
+	async function newFolder(parent = '') {
 		const name = await dialogs.prompt({
 			title: '新しいフォルダ',
-			message: 'プロジェクトを整理するためのフォルダです。',
+			message: parent ? `「${parent}」の中に作成します。` : 'プロジェクトを整理するためのフォルダです。',
 			label: 'フォルダ名',
 			confirmLabel: '作成',
-			validate: validateFolder()
+			validate: validateFolder({ parent })
 		});
-		if (name === null) return;
+		const path = normalizeFolderPath(`${parent}/${name ?? ''}`);
+		if (name === null || !path) return;
 		query = '';
-		projectFolders.add(name.trim());
+		projectFolders.add(path);
 	}
 
 	async function renameFolder(from: string) {
 		const raw = await dialogs.prompt({
 			title: 'フォルダの名前を変更',
-			label: 'フォルダ名',
+			label: 'フォルダ名（「/」で場所も変更できます）',
 			defaultValue: from,
+			selectRange: [from.length - basename(from).length, from.length],
 			confirmLabel: '変更',
-			validate: validateFolder(from)
+			validate: validateFolder({ current: from })
 		});
-		const to = raw?.trim();
+		const to = normalizeFolderPath(raw ?? '');
 		if (!to || to === from) return;
-		await projectRepo.setProjectFolder(idsIn(from), to);
+		await relocateProjects(from, (folder) => reparent(folder, from, to));
 		projectFolders.rename(from, to);
 		await refresh();
 	}
 
-	async function removeFolder(name: string) {
-		const ids = idsIn(name);
+	async function removeFolder(path: string) {
+		const count = projects.filter((p) => p.projectFolder && isInside(p.projectFolder, path)).length;
+		const hasChildren = projectFolders.list.some((f) => f !== path && isInside(f, path));
+		const parent = liftOut(path, path);
+		const contents = [count > 0 && `${count} 件のプロジェクト`, hasChildren && 'サブフォルダ'].filter(Boolean).join('と');
 		const ok = await dialogs.confirm({
-			title: `フォルダ「${name}」を削除しますか？`,
-			message: ids.length > 0 ? `中の ${ids.length} 件のプロジェクトは削除されず、フォルダの外に移ります。` : '空のフォルダです。',
+			title: `フォルダ「${basename(path)}」を削除しますか？`,
+			message: contents ? `中の${contents}は削除されず、${parent ? `「${parent}」` : 'フォルダの外'}に移ります。` : '空のフォルダです。',
 			confirmLabel: '削除',
 			danger: true
 		});
 		if (!ok) return;
-		await projectRepo.setProjectFolder(ids, undefined);
-		projectFolders.remove(name);
+		await relocateProjects(path, (folder) => liftOut(folder, path));
+		projectFolders.remove(path);
 		await refresh();
 	}
 
-	const idsIn = (folder: string) => projects.filter((p) => p.projectFolder === folder).map((p) => p.id);
+	/** dir 以下（サブフォルダも含む）にあるプロジェクトのフォルダを付け替える */
+	async function relocateProjects(dir: string, to: (folder: string) => string) {
+		for (const folder of projectFolders.list.filter((f) => isInside(f, dir))) {
+			const ids = projects.filter((p) => p.projectFolder === folder).map((p) => p.id);
+			if (ids.length > 0) await projectRepo.setProjectFolder(ids, to(folder) || undefined);
+		}
+	}
 
 	async function moveTo(id: string, folder: string) {
 		const target = projects.find((p) => p.id === id);
 		if (!target || (target.projectFolder ?? '') === folder) return;
 		await projectRepo.setProjectFolder([id], folder || undefined);
-		if (folder) projectFolders.setCollapsed(folder, false);
+		if (folder) projectFolders.expand(folder);
 		await refresh();
 	}
 
@@ -413,6 +424,7 @@
 	function folderMenu(name: string): MenuItem[] {
 		return [
 			{ label: 'このフォルダに新規プロジェクト', icon: Plus, onSelect: () => openCreate('pdf', name) },
+			{ label: 'このフォルダにフォルダを作成', icon: FolderPlus, onSelect: () => newFolder(name) },
 			{ label: '名前を変更', icon: Pencil, onSelect: () => renameFolder(name) },
 			{ separator: true },
 			{ label: '削除', icon: Trash2, danger: true, onSelect: () => removeFolder(name) }
@@ -597,6 +609,51 @@
 	</li>
 {/snippet}
 
+{#snippet folderRow(node: FolderNode<ProjectSummary>)}
+	{@const open = searching || !projectFolders.collapsed.includes(node.path)}
+	<li
+		class="folder"
+		class:drop={dropTarget === node.path}
+		ondragover={(e) => onProjectDragOver(e, node.path)}
+		ondrop={(e) => onProjectDrop(e, node.path)}
+	>
+		<div class="folder-head">
+			<button
+				type="button"
+				class="folder-toggle"
+				aria-expanded={open}
+				disabled={searching}
+				onclick={() => projectFolders.setCollapsed(node.path, open)}
+			>
+				<span class="chev" class:open={open}><ChevronRight size={14} aria-hidden={true} /></span>
+				{#if open}<FolderOpen size={16} aria-hidden={true} />{:else}<Folder size={16} aria-hidden={true} />{/if}
+				<span class="row-name">{node.name}</span>
+				<span class="folder-count">{node.total}</span>
+			</button>
+			<div class="row-actions">
+				<Menu items={folderMenu(node.path)} label="フォルダ {node.path} の操作">
+					{#snippet trigger(props)}
+						<button type="button" class="row-menu" {...props}><Ellipsis size={16} aria-hidden={true} /></button>
+					{/snippet}
+				</Menu>
+			</div>
+		</div>
+		{#if open}
+			<ul class="folder-items">
+				{#each shownFolders(node.children) as child (child.path)}
+					{@render folderRow(child)}
+				{/each}
+				{#each node.items as p (p.id)}
+					{@render projectRow(p)}
+				{/each}
+				{#if node.items.length === 0 && node.children.length === 0}
+					<li class="folder-empty">空のフォルダです。プロジェクトをここにドラッグして移動できます。</li>
+				{/if}
+			</ul>
+		{/if}
+	</li>
+{/snippet}
+
 <div class="page">
 	{#if authError}
 		<Banner tone="danger" onDismiss={() => (authError = null)}>{authError}</Banner>
@@ -684,44 +741,8 @@
 				ondragover={(e) => onProjectDragOver(e, '')}
 				ondrop={(e) => onProjectDrop(e, '')}
 			>
-				{#each groups as g (g.name)}
-					<li
-						class="folder"
-						class:drop={dropTarget === g.name}
-						ondragover={(e) => onProjectDragOver(e, g.name)}
-						ondrop={(e) => onProjectDrop(e, g.name)}
-					>
-						<div class="folder-head">
-							<button
-								type="button"
-								class="folder-toggle"
-								aria-expanded={g.open}
-								disabled={searching}
-								onclick={() => projectFolders.setCollapsed(g.name, g.open)}
-							>
-								<span class="chev" class:open={g.open}><ChevronRight size={14} aria-hidden={true} /></span>
-								{#if g.open}<FolderOpen size={16} aria-hidden={true} />{:else}<Folder size={16} aria-hidden={true} />{/if}
-								<span class="row-name">{g.name}</span>
-								<span class="folder-count">{g.items.length}</span>
-							</button>
-							<div class="row-actions">
-								<Menu items={folderMenu(g.name)} label="フォルダ {g.name} の操作">
-									{#snippet trigger(props)}
-										<button type="button" class="row-menu" {...props}><Ellipsis size={16} aria-hidden={true} /></button>
-									{/snippet}
-								</Menu>
-							</div>
-						</div>
-						{#if g.open}
-							<ul class="folder-items">
-								{#each g.items as p (p.id)}
-									{@render projectRow(p)}
-								{:else}
-									<li class="folder-empty">空のフォルダです。プロジェクトをここにドラッグして移動できます。</li>
-								{/each}
-							</ul>
-						{/if}
-					</li>
+				{#each shownFolders(folderTree) as node (node.path)}
+					{@render folderRow(node)}
 				{/each}
 				{#each ungrouped as p (p.id)}
 					{@render projectRow(p)}

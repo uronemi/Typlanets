@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { json } from '@sveltejs/kit';
-import { readFamilyName } from '../../../../../lib/fontName';
+import { FONT_FILE_RE, fontContentType, readFamilyName } from '../../../../../lib/fontName';
 import { normalizeFontName } from '../../../../../lib/fontCatalog';
 import { getUserUploadedFontTotalBytes, insertUploadedResidentFont } from '../../../../../lib/server/db';
 import type { RequestHandler } from './$types';
@@ -33,8 +33,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		return json({ error: 'フォントファイルを選択してください。' }, { status: 400 });
 	}
 
-	if (!/\.(ttf|otf)$/i.test(file.name)) {
-		return json({ error: '対応拡張子は .ttf または .otf のみです。' }, { status: 400 });
+	if (!FONT_FILE_RE.test(file.name)) {
+		return json({ error: '対応拡張子は .ttf / .otf / .ttc / .otc のみです。' }, { status: 400 });
 	}
 	if (file.size <= 0 || file.size > MAX_FILE_BYTES) {
 		return json({ error: 'ファイルサイズは 15 MB 以内にしてください。' }, { status: 400 });
@@ -65,7 +65,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
 	await env.BUCKET.put(r2Key, bytes, {
 		httpMetadata: {
-			contentType: file.name.toLowerCase().endsWith('.otf') ? 'font/otf' : 'font/ttf'
+			contentType: fontContentType(file.name)
 		}
 	});
 

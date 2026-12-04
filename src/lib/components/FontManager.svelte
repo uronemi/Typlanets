@@ -18,9 +18,11 @@
 	import {
 		addUserFont,
 		deleteUserFont,
+		familiesOf,
 		syncResidentFontsWithCloud,
 		type UserFont
 	} from '#lib/userFonts.ts';
+	import { FONT_FILE_RE } from '#lib/fontName.ts';
 	import { preferences } from '#lib/client/preferences.svelte.ts';
 	import { session } from '#lib/client/session.svelte.ts';
 
@@ -74,14 +76,17 @@
 			kind: '標準' as const,
 			note: `使うと自動で読み込み（${d.approxSizeLabel.replace(/^約 /, '').replace(/ \(.*\)$/, '')}）`
 		})),
-		...uploadedFonts.map((f) => ({
-			key: `u:${f.id}`,
-			label: f.fileName.replace(/\.(ttf|otf)$/i, ''),
-			family: f.family,
-			category: f.category,
-			kind: 'アップロード' as const,
-			remove: () => removeUploaded(f)
-		}))
+		...uploadedFonts.flatMap((f) =>
+			// 1 ファイルに複数の書体が入っている場合はそれぞれ並べ、削除ボタンは先頭にだけ付ける
+			familiesOf(f).map((family, i) => ({
+				key: `u:${f.id}:${family}`,
+				label: f.fileName.replace(FONT_FILE_RE, ''),
+				family,
+				category: f.category,
+				kind: 'アップロード' as const,
+				remove: i === 0 ? () => removeUploaded(f) : undefined
+			}))
+		)
 	]);
 
 	const knownFamilies = $derived(new Set(available.map((f) => f.family)));
@@ -155,7 +160,7 @@
 		try {
 			for (const file of files) {
 				try {
-					if (!/\.(ttf|otf)$/i.test(file.name)) throw new Error('.ttf または .otf ファイルを選択してください。');
+					if (!FONT_FILE_RE.test(file.name)) throw new Error('.ttf / .otf / .ttc / .otc ファイルを選択してください。');
 					if (file.size > MAX_FILE_BYTES) throw new Error('1 ファイルあたりの上限（15 MB）を超えています。');
 					added.push((await addUserFont(file, 'latin')).family);
 				} catch (err) {
@@ -329,9 +334,9 @@
 			</ul>
 		{/if}
 		<div class="upload" class:drop={dragOver}>
-			<input bind:this={fileInput} type="file" accept=".ttf,.otf" multiple hidden onchange={onFileChange} />
+			<input bind:this={fileInput} type="file" accept=".ttf,.otf,.ttc,.otc" multiple hidden onchange={onFileChange} />
 			<Button size="sm" icon={Upload} loading={uploading} onclick={() => fileInput?.click()}>
-				手持ちのフォントを追加（.ttf / .otf）
+				手持ちのフォントを追加（.ttf / .otf / .ttc / .otc）
 			</Button>
 			<span class="field-hint">ここにドロップしても追加できます。</span>
 			{#if session.state.authenticated}

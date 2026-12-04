@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { getUserResidentFontById } from '../../../../../lib/server/db';
+import { fontContentType } from '../../../../../lib/fontName';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async ({ params, locals }) => {
@@ -20,8 +21,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
 	return new Response(obj.body, {
 		headers: {
 			'Content-Type':
-				obj.httpMetadata?.contentType ??
-				(font.fileName?.toLowerCase().endsWith('.otf') ? 'font/otf' : 'font/ttf'),
+				obj.httpMetadata?.contentType ?? fontContentType(font.fileName ?? ''),
 			'Cache-Control': 'private, max-age=31536000, immutable'
 		}
 	});

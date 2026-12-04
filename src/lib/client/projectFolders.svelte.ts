@@ -1,9 +1,10 @@
+import { reparent } from '../paths';
+import { liftOut, normalizeFolderPath, sortFolders, withAncestors } from './folderPaths';
+
 const LOCAL_KEY = 'typlanets-project-folders';
 
-const byName = (a: string, b: string) => a.localeCompare(b, 'ja');
-
 /**
- * プロジェクト一覧を整理するフォルダ（1 階層）。
+ * プロジェクト一覧を整理するフォルダ。入れ子は "親/子" のパスで表す。
  * どのフォルダに入っているかは Project.projectFolder が持ち、ここでは空のフォルダも残すための一覧と
  * 折りたたみ状態をこのブラウザ（localStorage）に保存する。
  */
@@ -14,25 +15,34 @@ class ProjectFolders {
 	/** 保存済みの一覧に、プロジェクトが実際に入っているフォルダを足す */
 	load(used: string[]): void {
 		const saved = this.read();
-		this.list = [...new Set([...saved.list, ...used])].sort(byName);
+		this.list = sortFolders([...saved.list.map((f) => normalizeFolderPath(f) ?? ''), ...used]);
 		this.collapsed = saved.collapsed.filter((f) => this.list.includes(f));
 		this.save();
 	}
 
-	add(name: string): void {
-		if (!this.list.includes(name)) this.list = [...this.list, name].sort(byName);
-		this.save();
+	add(path: string): void {
+		this.list = sortFolders([...this.list, path]);
+		this.expand(path);
 	}
 
+	/** 名前・場所の変更（サブフォルダも一緒に移る） */
 	rename(from: string, to: string): void {
-		this.list = this.list.map((f) => (f === from ? to : f)).sort(byName);
-		this.collapsed = this.collapsed.map((f) => (f === from ? to : f));
+		this.list = sortFolders(this.list.map((f) => reparent(f, from, to)));
+		this.collapsed = this.collapsed.map((f) => reparent(f, from, to));
 		this.save();
 	}
 
-	remove(name: string): void {
-		this.list = this.list.filter((f) => f !== name);
-		this.collapsed = this.collapsed.filter((f) => f !== name);
+	/** 削除（サブフォルダは 1 つ上に移る） */
+	remove(path: string): void {
+		this.list = sortFolders(this.list.map((f) => liftOut(f, path)));
+		this.collapsed = this.collapsed.filter((f) => f !== path).map((f) => liftOut(f, path));
+		this.save();
+	}
+
+	/** 祖先も含めて開いた状態にする */
+	expand(path: string): void {
+		const open = withAncestors(path);
+		this.collapsed = this.collapsed.filter((f) => !open.includes(f));
 		this.save();
 	}
 
