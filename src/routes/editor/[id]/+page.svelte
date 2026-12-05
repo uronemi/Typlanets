@@ -11,6 +11,9 @@
 	import { toast } from '#lib/ui/toast.svelte.ts';
 	import { compilePdf, compilePreview, compileSvg, resetTypst, type Diagnostic } from '#lib/compiler.ts';
 	import { session as auth } from '#lib/client/session.svelte.ts';
+	import { sync as cloud } from '#lib/client/sync.svelte.ts';
+	import { projectRepo } from '#lib/storage/index.ts';
+	import { projectStamp } from '#lib/storage/indexedDbRepo.ts';
 	import { ProjectSession } from '#lib/editor/projectSession.svelte.ts';
 	import { GitHubSync } from '#lib/editor/githubSync.svelte.ts';
 	import { extractPagesFromTypstSvg } from '#lib/editor/svgPages.ts';
@@ -106,7 +109,14 @@
 		const onMq = (e: MediaQueryListEvent) => (isNarrow = e.matches);
 		mq.addEventListener('change', onMq);
 
+		cloud.start();
+		let destroyed = false;
+		let release = () => {};
+
 		(async () => {
+			await pullBeforeOpen();
+			if (destroyed) return;
+			release = cloud.hold(data.id);
 			await project.load(data.id);
 			if (project.notFound) return;
 			project.refreshGlobalPreloadPaths();
@@ -129,16 +139,56 @@
 			else {
 				refreshVersion += 1;
 				project.refreshGlobalPreloadPaths();
+				pullOnReturn();
 			}
 		};
 		window.addEventListener('beforeunload', onBeforeUnload);
 		document.addEventListener('visibilitychange', onVisibility);
 		return () => {
+			destroyed = true;
+			release();
 			mq.removeEventListener('change', onMq);
 			window.removeEventListener('beforeunload', onBeforeUnload);
 			document.removeEventListener('visibilitychange', onVisibility);
 			project.flush();
 		};
+	});
+
+	/* ---------------- 端末間の同期 ---------------- */
+
+	const OPEN_SYNC_TIMEOUT_MS = 3000;
+
+	/** 開く前に他の端末の変更を取り込む。通信が遅い・オフラインの場合は手元の内容で開く */
+	async function pullBeforeOpen() {
+		const options: { allow?: string } = { allow: data.id };
+		const pulled = cloud.run(options);
+		// この端末にないプロジェクトは、取得し終わるまで待つ
+		if (!(await projectRepo.getProject(data.id))) return pulled;
+		await Promise.race([pulled, new Promise((resolve) => setTimeout(resolve, OPEN_SYNC_TIMEOUT_MS))]);
+		options.allow = undefined; // 開いたあとに、遅れて届いた版で差し替えない
+	}
+
+	/** タブに戻ったとき、未保存の編集がなければ新しい版を取り込んで読み直す */
+	async function pullOnReturn() {
+		if (project.saveStatus !== 'saved') return;
+		const stamp = async () => {
+			const saved = await projectRepo.getProject(data.id);
+			return saved ? projectStamp(saved) : 0;
+		};
+		const before = await stamp();
+		await cloud.run({ allow: data.id });
+		if (project.saveStatus !== 'saved' || (await stamp()) === before) return;
+		await project.reload();
+		if (!project.notFound) await sync.load(data.id).catch(() => {});
+	}
+
+	// 同期で共通テンプレートが変わった場合は、補完とプレビューに反映する
+	$effect(() => {
+		if (!cloud.dataVersion) return;
+		untrack(() => {
+			refreshVersion += 1;
+			project.refreshGlobalPreloadPaths();
+		});
 	});
 
 	// アプリ内の遷移では保存を確定させる

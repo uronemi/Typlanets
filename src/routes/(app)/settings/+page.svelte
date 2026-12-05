@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import {
 		Copy,
 		ExternalLink,
@@ -8,6 +8,7 @@
 		Monitor,
 		Moon,
 		Pencil,
+		RefreshCw,
 		Sun,
 		Trash2,
 		Unlink,
@@ -27,6 +28,7 @@
 	import { toast } from '#lib/ui/toast.svelte.ts';
 	import { theme, type ThemePreference } from '#lib/ui/theme.svelte.ts';
 	import { session } from '#lib/client/session.svelte.ts';
+	import { sync } from '#lib/client/sync.svelte.ts';
 	import { projectRepo, type ProjectFile } from '#lib/storage/index.ts';
 	import {
 		browserFileToProjectFile,
@@ -39,6 +41,7 @@
 
 	const sections = [
 		{ id: 'account', label: 'アカウント' },
+		{ id: 'sync', label: '同期' },
 		{ id: 'appearance', label: '外観' },
 		{ id: 'fonts', label: 'フォント' },
 		{ id: 'templates', label: '共通テンプレート' },
@@ -85,6 +88,12 @@
 		refreshGlobal();
 		await session.load();
 		loadArtifacts();
+		sync.run({ prompt: true });
+	});
+
+	// 同期で共通テンプレートが変わったら読み直す
+	$effect(() => {
+		if (sync.dataVersion) untrack(refreshGlobal);
 	});
 
 	/* ---------------- アカウント ---------------- */
@@ -196,7 +205,7 @@
 	async function removeTemplate(path: string) {
 		const ok = await dialogs.confirm({
 			title: `「${path}」を削除しますか？`,
-			message: '読み込んでいるプロジェクトはコンパイルできなくなります。',
+			message: `${sync.active ? '同期している他の端末からも削除されます。' : ''}読み込んでいるプロジェクトはコンパイルできなくなります。`,
 			confirmLabel: '削除',
 			danger: true
 		});
@@ -313,10 +322,43 @@
 			{:else}
 				<div class="signin">
 					<p class="muted">
-						編集と PDF 書き出しはサインインなしで使えます。サインインすると GitHub への Push、リンク共有、フォントの同期が使えます。
+						編集と PDF 書き出しはサインインなしで使えます。サインインすると端末間の同期、GitHub への Push、リンク共有が使えます。
 					</p>
 					<Button variant="primary" icon={Github} href={session.loginUrl('/settings')}>GitHub でサインイン</Button>
 				</div>
+			{/if}
+		</section>
+
+		<section id="sync" class="section">
+			<header>
+				<h2>同期</h2>
+				<p class="muted">
+					プロジェクト、共通テンプレート、一覧のフォルダを他の端末と同じ状態にします。同じものを別々に編集した場合は、新しい方で上書きされます。
+				</p>
+			</header>
+			{#if session.state.authenticated}
+				<label class="checkbox">
+					<input
+						type="checkbox"
+						checked={sync.enabled === true}
+						onchange={(e) => sync.setEnabled(e.currentTarget.checked)}
+					/>
+					<span>この端末で同期する</span>
+				</label>
+				<p class="field-hint">
+					オンにすると、この端末のデータをサーバーに保存します。オフにしても、サーバーに保存済みのデータは残ります。
+				</p>
+				<div class="sync-status">
+					<Button size="sm" icon={RefreshCw} loading={sync.running} disabled={!sync.active} onclick={() => sync.run()}>
+						今すぐ同期
+					</Button>
+					{#if sync.lastSyncedAt}
+						<span class="subtle">最終同期 {formatDate(new Date(sync.lastSyncedAt).toISOString())}</span>
+					{/if}
+				</div>
+				{#if sync.error}<p class="sync-error" role="alert">{sync.error}</p>{/if}
+			{:else}
+				<p class="empty">サインインすると使えます。</p>
 			{/if}
 		</section>
 
@@ -347,7 +389,9 @@
 				<div>
 					<h2>共通テンプレート</h2>
 					<p class="muted">
-						全プロジェクトから <code>#import "template.typ": *</code> のように読み込めます。このブラウザにだけ保存されます。
+						全プロジェクトから <code>#import "template.typ": *</code> のように読み込めます。{sync.active
+							? '他の端末と同期します。'
+							: 'このブラウザにだけ保存されます。'}
 					</p>
 				</div>
 				<div class="actions">
@@ -446,6 +490,17 @@
 </Modal>
 
 <style>
+	.sync-status {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+	}
+
+	.sync-error {
+		color: var(--danger);
+		font-size: var(--fs-sm);
+	}
+
 	.page {
 		display: grid;
 		grid-template-columns: 200px 1fr;

@@ -1,7 +1,10 @@
 import { reparent } from '../paths';
+import { notifyLocalChange } from '../sync/changes';
 import { liftOut, normalizeFolderPath, sortFolders, withAncestors } from './folderPaths';
 
 const LOCAL_KEY = 'typlanets-project-folders';
+/** フォルダの一覧を最後に変えた時刻（同期で比べる） */
+const CHANGED_KEY = 'typlanets-project-folders-changed';
 
 /**
  * プロジェクト一覧を整理するフォルダ。入れ子は "親/子" のパスで表す。
@@ -23,6 +26,7 @@ class ProjectFolders {
 	add(path: string): void {
 		this.list = sortFolders([...this.list, path]);
 		this.expand(path);
+		this.changed();
 	}
 
 	/** 名前・場所の変更（サブフォルダも一緒に移る） */
@@ -30,6 +34,7 @@ class ProjectFolders {
 		this.list = sortFolders(this.list.map((f) => reparent(f, from, to)));
 		this.collapsed = this.collapsed.map((f) => reparent(f, from, to));
 		this.save();
+		this.changed();
 	}
 
 	/** 削除（サブフォルダは 1 つ上に移る） */
@@ -37,6 +42,7 @@ class ProjectFolders {
 		this.list = sortFolders(this.list.map((f) => liftOut(f, path)));
 		this.collapsed = this.collapsed.filter((f) => f !== path).map((f) => liftOut(f, path));
 		this.save();
+		this.changed();
 	}
 
 	/** 祖先も含めて開いた状態にする */
@@ -44,6 +50,34 @@ class ProjectFolders {
 		const open = withAncestors(path);
 		this.collapsed = this.collapsed.filter((f) => !open.includes(f));
 		this.save();
+	}
+
+	/** 保存されている一覧と、最後に変えた時刻 */
+	snapshot(): { list: string[]; changedAt: number } {
+		let changedAt = 0;
+		try {
+			changedAt = Number(localStorage.getItem(CHANGED_KEY)) || 0;
+		} catch {}
+		return { list: this.read().list, changedAt };
+	}
+
+	/** 同期で受け取った一覧に置き換える（折りたたみ状態はこのブラウザのまま） */
+	replace(list: string[], changedAt: number): void {
+		this.list = sortFolders(list.map((f) => normalizeFolderPath(f) ?? ''));
+		this.collapsed = this.read().collapsed.filter((f) => this.list.includes(f));
+		this.save();
+		this.writeChangedAt(changedAt);
+	}
+
+	private changed(): void {
+		this.writeChangedAt(Date.now());
+		notifyLocalChange();
+	}
+
+	private writeChangedAt(value: number): void {
+		try {
+			localStorage.setItem(CHANGED_KEY, String(value));
+		} catch {}
 	}
 
 	setCollapsed(name: string, collapsed: boolean): void {

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import {
@@ -38,6 +38,7 @@
 	import { projectRepo, type EditorMode, type ProjectFile, type ProjectSummary } from '#lib/storage/index.ts';
 	import { buildFontPreamble } from '#lib/fontCatalog.ts';
 	import { session } from '#lib/client/session.svelte.ts';
+	import { sync } from '#lib/client/sync.svelte.ts';
 	import { buildFolderTree, liftOut, normalizeFolderPath, type FolderNode } from '#lib/client/folderPaths.ts';
 	import { projectFolders } from '#lib/client/projectFolders.svelte.ts';
 	import { preferences } from '#lib/client/preferences.svelte.ts';
@@ -149,6 +150,16 @@
 		})();
 		loadLinks();
 		preferences.load();
+		sync.run({ prompt: true });
+	});
+
+	// 同期で他の端末の変更が届いたら読み直す
+	$effect(() => {
+		if (!sync.dataVersion) return;
+		untrack(() => {
+			refresh();
+			loadLinks();
+		});
 	});
 
 	function dismissIntro() {
@@ -475,7 +486,7 @@
 	async function remove(p: ProjectSummary) {
 		const ok = await dialogs.confirm({
 			title: `「${p.name}」を削除しますか？`,
-			message: '取り消せません。GitHub リポジトリと公開中のリンクは残ります。',
+			message: `${sync.active ? '同期している他の端末からも削除されます。' : ''}取り消せません。GitHub リポジトリと公開中のリンクは残ります。`,
 			confirmLabel: '削除',
 			danger: true
 		});
@@ -665,7 +676,7 @@
 			<div class="intro-text">
 				<h2>ブラウザだけで Typst を書く</h2>
 				<p>
-					プロジェクトはこのブラウザに保存されます。サインインすると GitHub への Push とリンク共有が使えます。
+					プロジェクトはこのブラウザに保存されます。サインインすると端末間の同期、GitHub への Push、リンク共有が使えます。
 				</p>
 			</div>
 			<div class="intro-actions">
@@ -753,6 +764,21 @@
 				ブラウザのデータを消去するとプロジェクトも消えます。大切なものは GitHub に Push しておいてください。
 			</p>
 		{/if}
+	{/if}
+
+	{#if session.state.authenticated}
+		<p class="footnote" role="status">
+			{#if sync.error}
+				<span class="sync-error">同期エラー: {sync.error}</span>
+			{:else if sync.running}
+				同期中…
+			{:else if sync.enabled === false}
+				この端末の同期はオフです。
+			{:else if sync.active}
+				他の端末と同期しています。
+			{/if}
+			<a href="/settings#sync">同期の設定</a>
+		</p>
 	{/if}
 </div>
 
@@ -1293,6 +1319,10 @@
 		margin-top: 12px;
 		flex-wrap: wrap;
 		justify-content: center;
+	}
+
+	.sync-error {
+		color: var(--danger);
 	}
 
 	.footnote {

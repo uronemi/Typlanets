@@ -53,6 +53,13 @@ Local secrets live in `.dev.vars` (gitignored): `GITHUB_CLIENT_ID`, `GITHUB_CLIE
 - `src/service-worker.ts` (uses `$app/manifest`): precaches build files + `/` + an editor shell (`/editor/[id]` is `ssr = false`), cache-first for `/wasm`, `/fonts`, `/api/packages/preview`, public `/api/fonts/<id>/<file>`; no `skipWaiting`. Not active under `npm run dev` — test with `npm run build && npx wrangler dev`.
 - Shared client modules: `client/session.svelte.ts` (login state, login URL with `return_to`), `client/github.ts` (link API, `pushProject`, git blob SHA), `client/preferences.svelte.ts` (default fonts; localStorage when logged out), `client/tarball.ts` (GitHub import tar.gz parsing).
 
+### Device sync (signed in only)
+
+- Items are `project:<id>`, `template:<path>` (global preload) and `folders` (`sync/keys.ts`). Newer edit time wins; `sync/plan.ts` is the pure decision function, `sync/codec.ts` the lossless payload format, `client/sync.svelte.ts` the runner.
+- Storage layers report changes through `sync/changes.ts`. A missing local item is only a deletion if it was recorded there; the `putSynced*` / `removeSynced*` functions keep timestamps and don't notify.
+- A project's stamp is `max(updatedAt, movedAt)`. The editor holds a Web Lock (`sync.hold`) so background sync doesn't replace the open project.
+- Server: D1 `sync_items` + R2 `sync/{userId}/…`; the Worker stores bytes without parsing them, and writes only apply when the stamp is newer (409 otherwise).
+
 ### Server (Cloudflare Worker)
 
 - Bindings `DB` (D1) and `BUCKET` (R2), accessed via `import { env } from 'cloudflare:workers'`.

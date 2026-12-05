@@ -184,6 +184,23 @@ export class ProjectSession {
 		this.openInternal({ scope: 'files', path: entry?.path ?? loaded.entryFile });
 	}
 
+	/** 同期で保存内容が差し替わったあとに読み直す。開いていたファイルが残っていればそのまま開く */
+	async reload(): Promise<void> {
+		const id = this.project?.id;
+		if (!id) return;
+		const loaded = await projectRepo.getProject(id);
+		if (!loaded) {
+			this.project = null;
+			this.notFound = true;
+			return;
+		}
+		const previous = { ...this.active };
+		this.project = loaded;
+		const keep = this.find(previous);
+		this.openInternal(keep ? previous : { scope: 'files', path: loaded.entryFile });
+		this.saveStatus = 'saved';
+	}
+
 	/** source の変更を project に反映する（保存はしない）。変更があれば true */
 	private commitSource(): boolean {
 		const p = this.project;

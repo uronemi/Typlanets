@@ -1,4 +1,6 @@
 import { openCachedDb } from './idb';
+import { notifyDeleted, notifyLocalChange, notifySaved } from '../sync/changes';
+import { projectKey } from '../sync/keys';
 import type { CreateProjectOptions, EditorMode, Project, ProjectFile, ProjectRepository, ProjectSummary } from './types';
 
 const DB_NAME = 'typst-editor-projects';
@@ -31,6 +33,7 @@ function toPlainProject(project: Project): Project {
     entryFile: project.entryFile,
     createdAt: project.createdAt,
     updatedAt: project.updatedAt,
+    movedAt: project.movedAt,
     files: project.files.map(cloneProjectFile),
     preloadFiles: (project.preloadFiles ?? []).map(cloneProjectFile),
     folders: [...(project.folders ?? [])],
@@ -44,7 +47,30 @@ function toPlainProject(project: Project): Project {
   };
 }
 
-export const indexedDbRepo: ProjectRepository = {
+async function put(project: Project): Promise<void> {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    tx.objectStore(STORE_NAME).put(project);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function remove(id: string): Promise<void> {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    tx.objectStore(STORE_NAME).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+/** 同期で比べる編集時刻 */
+export const projectStamp = (p: Project): number => Math.max(p.updatedAt, p.movedAt ?? 0);
+
+export const indexedDbRepo = {
   async listProjects(): Promise<ProjectSummary[]> {
     const db = await openDb();
     return new Promise((resolve, reject) => {
@@ -114,14 +140,8 @@ export const indexedDbRepo: ProjectRepository = {
   },
 
   async saveProject(project: Project): Promise<void> {
-    const db = await openDb();
-    const plain = toPlainProject({ ...project, updatedAt: Date.now() });
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).put(plain);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
+    await put(toPlainProject({ ...project, updatedAt: Date.now() }));
+    notifySaved(projectKey(project.id));
   },
 
   async renameProject(id: string, name: string): Promise<void> {
@@ -140,21 +160,34 @@ export const indexedDbRepo: ProjectRepository = {
         const req = store.get(id);
         req.onsuccess = () => {
           const project = req.result as Project | undefined;
-          if (project) store.put({ ...project, projectFolder: folder });
+          if (project) store.put({ ...project, projectFolder: folder, movedAt: Date.now() });
         };
       }
-      tx.oncomplete = () => resolve();
+      tx.oncomplete = () => {
+        notifyLocalChange();
+        resolve();
+      };
       tx.onerror = () => reject(tx.error);
     });
   },
 
   async deleteProject(id: string): Promise<void> {
+    await remove(id);
+    notifyDeleted(projectKey(id));
+  },
+
+  /* ---- 同期用（時刻を変えず、変更の通知もしない） ---- */
+
+  async listStamps(): Promise<{ id: string; stamp: number }[]> {
     const db = await openDb();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).delete(id);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+      const req = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getAll();
+      req.onsuccess = () => resolve((req.result as Project[]).map((p) => ({ id: p.id, stamp: projectStamp(p) })));
+      req.onerror = () => reject(req.error);
     });
-  }
-};
+  },
+
+  putSyncedProject: (project: Project): Promise<void> => put(toPlainProject(project)),
+
+  removeSyncedProject: (id: string): Promise<void> => remove(id)
+} satisfies ProjectRepository & Record<string, unknown>;

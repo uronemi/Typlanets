@@ -42,6 +42,8 @@ export interface Project {
   publishedArtifact?: PublishArtifactResult;
   createdAt: number;
   updatedAt: number;
+  /** 一覧のフォルダを移した時刻（updatedAt を変えない操作を同期するため） */
+  movedAt?: number;
 }
 
 export interface CreateProjectOptions {
