@@ -1,0 +1,5 @@
+# このファイルを .dev.vars にコピーして値を設定してください（.dev.vars は gitignore 済み）
+GITHUB_CLIENT_ID=
+GITHUB_CLIENT_SECRET=
+# 32 バイトを Base64 化した値: openssl rand -base64 32
+TOKEN_ENCRYPTION_KEY=

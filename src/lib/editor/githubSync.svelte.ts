@@ -7,8 +7,8 @@ import {
 	type GitHubLinkInfo,
 	type PushConflictInfo,
 	type SyncStatus
-} from '../client/github';
-import { session } from '../client/session.svelte';
+} from '#lib/client/github.ts';
+import { session } from '#lib/client/session.svelte.ts';
 import type { ProjectSession } from './projectSession.svelte';
 
 const DIRTY_NOTIFY_DELAY_MS = 1000;

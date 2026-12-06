@@ -6,7 +6,7 @@ import {
 	getPublishedArtifactBySlug,
 	isArtifactExpired,
 	SAFE_SVG_RESPONSE_HEADERS
-} from '../../../../../../lib/server/artifacts';
+} from '#lib/server/artifacts.ts';
 
 
 /**

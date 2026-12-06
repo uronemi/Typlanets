@@ -5,7 +5,7 @@ import {
 	buildArtifactPdfKey,
 	getPublishedArtifactBySlug,
 	isArtifactExpired
-} from '../../../../../lib/server/artifacts';
+} from '#lib/server/artifacts.ts';
 
 
 function buildPdfContentDisposition(title: string): string {

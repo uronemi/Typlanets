@@ -1,6 +1,6 @@
 import type { RequestHandler } from './$types';
 import { env } from 'cloudflare:workers';
-import { findDistributedFontFile } from '../../../../../lib/fontCatalog';
+import { findDistributedFontFile } from '#lib/fontCatalog.ts';
 
 export const GET: RequestHandler = async ({ params }) => {
   const { fontId, fileName } = params;

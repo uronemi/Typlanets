@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Project } from '../storage/types';
+import type { Project } from '#lib/storage/types.ts';
 import { decodeProject, decodeTemplate, encodeProject, encodeTemplate } from './codec';
 
 const project: Project = {

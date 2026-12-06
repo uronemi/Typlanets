@@ -6,12 +6,12 @@ import { t } from '#lib/ui/i18n.svelte.ts';
  */
 import { session } from './session.svelte';
 import { projectFolders } from './projectFolders.svelte';
-import { dialogs } from '../ui/dialogs.svelte';
-import { indexedDbRepo, projectStamp } from '../storage/indexedDbRepo';
-import { deleteSyncedPreloadFile, listGlobalPreloadFiles, putSyncedPreloadFile } from '../preloadFiles';
-import { clearDeletion, onLocalChange, readDeletions } from '../sync/changes';
-import { planSync, type LocalItem, type RemoteItem, type SyncAction, type SyncedItem } from '../sync/plan';
-import { FOLDERS_KEY, parseSyncKey, projectKey, templateKey } from '../sync/keys';
+import { dialogs } from '#lib/ui/dialogs.svelte.ts';
+import { indexedDbRepo, projectStamp } from '#lib/storage/indexedDbRepo.ts';
+import { deleteSyncedPreloadFile, listGlobalPreloadFiles, putSyncedPreloadFile } from '#lib/preloadFiles.ts';
+import { clearDeletion, onLocalChange, readDeletions } from '#lib/sync/changes.ts';
+import { planSync, type LocalItem, type RemoteItem, type SyncAction, type SyncedItem } from '#lib/sync/plan.ts';
+import { FOLDERS_KEY, parseSyncKey, projectKey, templateKey } from '#lib/sync/keys.ts';
 import {
 	decodeFolders,
 	decodeProject,
@@ -19,7 +19,7 @@ import {
 	encodeFolders,
 	encodeProject,
 	encodeTemplate
-} from '../sync/codec';
+} from '#lib/sync/codec.ts';
 
 const STATE_PREFIX = 'typlanets-sync:';
 /** 項目を最後に同期したアカウント。別のアカウントのデータはアップロードしない */

@@ -1,5 +1,5 @@
 import { json } from '@sveltejs/kit';
-import { getGitHubConnectionStatus } from '../../../../lib/server/db';
+import { getGitHubConnectionStatus } from '#lib/server/db/githubConnection.ts';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async ({ locals }) => {

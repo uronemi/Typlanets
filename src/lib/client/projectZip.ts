@@ -12,9 +12,9 @@ import { t } from '#lib/ui/i18n.svelte.ts';
  * 読み込みでは .typlanets.json がないふつうの zip も受け付ける（1 階層だけのラッパーフォルダは外す）。
  */
 import { unzipSync, zipSync, type Zippable } from 'fflate';
-import type { EditorMode, Project, ProjectFile } from '../storage/types';
-import { isTextPath, mimeTypeOf } from '../fileTypes';
-import { ancestorDirs, normalizeProjectPath } from '../paths';
+import type { EditorMode, Project, ProjectFile } from '#lib/storage/types.ts';
+import { isTextPath, mimeTypeOf } from '#lib/fileTypes.ts';
+import { ancestorDirs, normalizeProjectPath } from '#lib/paths.ts';
 import { normalizeFolderPath } from './folderPaths';
 
 export const MANIFEST_NAME = '.typlanets.json';

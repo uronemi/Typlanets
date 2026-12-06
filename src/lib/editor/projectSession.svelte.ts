@@ -1,6 +1,6 @@
 import { t } from '#lib/ui/i18n.svelte.ts';
-import { projectRepo, type EditorMode, type Project, type ProjectFile } from '../storage';
-import type { CompileInput } from '../compiler';
+import { projectRepo, type EditorMode, type Project, type ProjectFile } from '#lib/storage/index.ts';
+import type { CompileInput } from '#lib/compiler.ts';
 import {
 	createEmptySlideCard,
 	ensurePreambleCard,
@@ -12,11 +12,11 @@ import {
 	slidePagePreset,
 	type ParsedDeck,
 	type SlideAspect
-} from '../slideParser';
-import type { PublishArtifactResult } from '../client/publishArtifact';
-import { listGlobalPreloadFiles } from '../preloadFiles';
+} from '#lib/slideParser.ts';
+import type { PublishArtifactResult } from '#lib/client/publishArtifact.ts';
+import { listGlobalPreloadFiles } from '#lib/preloadFiles.ts';
 import { collectLabels, type CompletionData } from './completion';
-import { ancestorDirs, dirname, isInside, reparent } from '../paths';
+import { ancestorDirs, dirname, isInside, reparent } from '#lib/paths.ts';
 
 export type FileScope = 'files' | 'preload';
 export interface FileRef {

@@ -1,4 +1,4 @@
-import type { PublishArtifactResult } from '../client/publishArtifact';
+import type { PublishArtifactResult } from '#lib/client/publishArtifact.ts';
 
 export type EditorMode = 'pdf' | 'slide';
 export type ArtifactMode = 'slide' | 'pdf';

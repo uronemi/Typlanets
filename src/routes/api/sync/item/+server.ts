@@ -1,8 +1,8 @@
 import { env } from 'cloudflare:workers';
 import { json } from '@sveltejs/kit';
-import { requireUser } from '../../../../lib/server/auth';
-import { getSyncItem, getSyncUsage, writeSyncItem } from '../../../../lib/server/db';
-import { parseSyncKey, SYNC_MAX_ITEMS, SYNC_MAX_ITEM_BYTES, SYNC_MAX_TOTAL_BYTES } from '../../../../lib/sync/keys';
+import { requireUser } from '#lib/server/auth.ts';
+import { getSyncItem, getSyncUsage, writeSyncItem } from '#lib/server/db/sync.ts';
+import { parseSyncKey, SYNC_MAX_ITEMS, SYNC_MAX_ITEM_BYTES, SYNC_MAX_TOTAL_BYTES } from '#lib/sync/keys.ts';
 import type { RequestHandler } from './$types';
 
 // 端末の時計が進みすぎていると、他の端末の編集がずっと負けるのでサーバー時刻に丸める

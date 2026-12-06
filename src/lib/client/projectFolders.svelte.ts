@@ -1,5 +1,5 @@
-import { reparent } from '../paths';
-import { notifyLocalChange } from '../sync/changes';
+import { reparent } from '#lib/paths.ts';
+import { notifyLocalChange } from '#lib/sync/changes.ts';
 import { liftOut, normalizeFolderPath, sortFolders, withAncestors } from './folderPaths';
 
 const LOCAL_KEY = 'typlanets-project-folders';

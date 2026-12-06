@@ -5,8 +5,8 @@ import { t } from '#lib/ui/i18n.svelte.ts';
  * 別の端末から届いたデータなので、読み込むときは形とパスを検証する。
  */
 import { unzipSync, zipSync, type Zippable } from 'fflate';
-import type { Project, ProjectFile } from '../storage/types';
-import { normalizeProjectPath } from '../paths';
+import type { Project, ProjectFile } from '#lib/storage/types.ts';
+import { normalizeProjectPath } from '#lib/paths.ts';
 
 const MAX_UNPACKED_BYTES = 200 * 1024 * 1024;
 const MAX_ENTRIES = 5000;

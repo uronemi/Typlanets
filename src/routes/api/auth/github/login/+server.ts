@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers';
-import { generateRandomToken, sanitizeReturnTo } from '../../../../../lib/server/auth';
+import { generateRandomToken, sanitizeReturnTo } from '#lib/server/auth.ts';
 import type { RequestHandler } from './$types';
 
 const OAUTH_STATE_COOKIE = 'gh_oauth_state';

@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
-import { getValidGitHubAccessToken } from '../../../../lib/server/db';
-import { requireUser } from '../../../../lib/server/auth';
-import { createUserRepo, GitHubApiError, listUserRepos } from '../../../../lib/server/github';
+import { getValidGitHubAccessToken } from '#lib/server/db/githubConnection.ts';
+import { requireUser } from '#lib/server/auth.ts';
+import { createUserRepo, GitHubApiError, listUserRepos } from '#lib/server/github.ts';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async ({ locals }) => {

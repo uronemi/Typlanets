@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
-import { getUserSettings, updateUserSettings } from '../../../../lib/server/db';
-import { requireUser } from '../../../../lib/server/auth';
+import { getUserSettings, updateUserSettings } from '#lib/server/db/users.ts';
+import { requireUser } from '#lib/server/auth.ts';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async ({ locals }) => {

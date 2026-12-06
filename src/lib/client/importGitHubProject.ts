@@ -1,7 +1,7 @@
 import { t } from '#lib/ui/i18n.svelte.ts';
-import { projectRepo, type ProjectFile } from '../storage';
-import { isTextPath, mimeTypeOf } from '../fileTypes';
-import { normalizeProjectPath } from '../paths';
+import { projectRepo, type ProjectFile } from '#lib/storage/index.ts';
+import { isTextPath, mimeTypeOf } from '#lib/fileTypes.ts';
+import { normalizeProjectPath } from '#lib/paths.ts';
 import { extractTarGz } from './tarball';
 
 const IMPORT_MAX_FILES = 500;

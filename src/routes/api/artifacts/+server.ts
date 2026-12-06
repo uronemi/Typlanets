@@ -2,7 +2,7 @@
 import { env } from 'cloudflare:workers';
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { requireUser } from '../../../lib/server/auth';
+import { requireUser } from '#lib/server/auth.ts';
 import {
 	buildArtifactMetaKey,
 	buildArtifactPageKey,
@@ -17,12 +17,12 @@ import {
 	listPublishedArtifactsByUser,
 	toArtifactSummary,
 	updatePublishedArtifact
-} from '../../../lib/server/artifacts';
+} from '#lib/server/artifacts.ts';
 import type {
 	ArtifactMode,
 	ArtifactPageDimension,
 	PublishedArtifactR2Meta
-} from '../../../lib/types/artifacts';
+} from '#lib/types/artifacts.ts';
 
 // Workers Free プランのリクエストボディ上限（100MB）を十分下回るように設定
 const MAX_PAGES = 200;

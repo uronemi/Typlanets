@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { json } from '@sveltejs/kit';
-import { deleteUserResidentFont } from '../../../../../lib/server/db';
+import { deleteUserResidentFont } from '#lib/server/db/fonts.ts';
 import type { RequestHandler } from './$types';
 
 export const DELETE: RequestHandler = async ({ params, locals }) => {

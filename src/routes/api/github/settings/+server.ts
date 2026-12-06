@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
-import { updateDefaultAutoPush } from '../../../../lib/server/db';
-import { requireUser } from '../../../../lib/server/auth';
+import { updateDefaultAutoPush } from '#lib/server/db/users.ts';
+import { requireUser } from '#lib/server/auth.ts';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ request, locals }) => {

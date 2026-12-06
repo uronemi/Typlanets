@@ -4,7 +4,7 @@ import type {
 	PublishedArtifactR2Meta,
 	PublishedArtifactRow,
 	PublishedArtifactSummary
-} from '../../lib/types/artifacts';
+} from '#lib/types/artifacts.ts';
 
 const SLUG_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 const DEFAULT_SLUG_LENGTH = 10;

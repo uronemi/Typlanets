@@ -23,6 +23,7 @@ vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 
 .dev.vars
+!.dev.vars.example
 archive
 template.typ
 CLAUDE.md

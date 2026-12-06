@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
-import { getUserResidentFontById } from '../../../../../lib/server/db';
-import { fontContentType } from '../../../../../lib/fontName';
+import { getUserResidentFontById } from '#lib/server/db/fonts.ts';
+import { fontContentType } from '#lib/fontName.ts';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async ({ params, locals }) => {

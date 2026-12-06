@@ -1,7 +1,7 @@
 import { t } from '#lib/ui/i18n.svelte.ts';
 import { openCachedDb } from './idb';
-import { notifyDeleted, notifyLocalChange, notifySaved } from '../sync/changes';
-import { projectKey } from '../sync/keys';
+import { notifyDeleted, notifyLocalChange, notifySaved } from '#lib/sync/changes.ts';
+import { projectKey } from '#lib/sync/keys.ts';
 import type { CreateProjectOptions, EditorMode, Project, ProjectFile, ProjectRepository, ProjectSummary } from './types';
 
 const DB_NAME = 'typst-editor-projects';

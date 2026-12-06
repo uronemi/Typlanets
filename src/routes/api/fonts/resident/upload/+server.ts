@@ -1,8 +1,8 @@
 import { env } from 'cloudflare:workers';
 import { json } from '@sveltejs/kit';
-import { FONT_FILE_RE, fontContentType, readFamilyName } from '../../../../../lib/fontName';
-import { normalizeFontName } from '../../../../../lib/fontCatalog';
-import { getUserUploadedFontTotalBytes, insertUploadedResidentFont } from '../../../../../lib/server/db';
+import { FONT_FILE_RE, fontContentType, readFamilyName } from '#lib/fontName.ts';
+import { normalizeFontName } from '#lib/fontCatalog.ts';
+import { getUserUploadedFontTotalBytes, insertUploadedResidentFont } from '#lib/server/db/fonts.ts';
 import type { RequestHandler } from './$types';
 
 const MAX_FILE_BYTES = 15 * 1024 * 1024; // 15 MB

@@ -29,21 +29,30 @@
 	import Button from '#lib/ui/Button.svelte';
 	import IconButton from '#lib/ui/IconButton.svelte';
 	import Banner from '#lib/ui/Banner.svelte';
-	import Modal from '#lib/ui/Modal.svelte';
 	import Logo from '#lib/components/Logo.svelte';
 	import Menu, { type MenuItem } from '#lib/ui/Menu.svelte';
-	import SegmentedControl from '#lib/ui/SegmentedControl.svelte';
 	import Spinner from '#lib/ui/Spinner.svelte';
 	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
 	import { toast } from '#lib/ui/toast.svelte.ts';
-	import { projectRepo, type EditorMode, type ProjectFile, type ProjectSummary } from '#lib/storage/index.ts';
-	import { buildFontPreamble } from '#lib/fontCatalog.ts';
+	import { projectRepo, type EditorMode, type ProjectSummary } from '#lib/storage/index.ts';
 	import { session } from '#lib/client/session.svelte.ts';
 	import { sync } from '#lib/client/sync.svelte.ts';
-	import { buildFolderTree, liftOut, normalizeFolderPath, type FolderNode } from '#lib/client/folderPaths.ts';
+	import { buildFolderTree, normalizeFolderPath, type FolderNode } from '#lib/client/folderPaths.ts';
 	import { projectFolders } from '#lib/client/projectFolders.svelte.ts';
 	import { preferences } from '#lib/client/preferences.svelte.ts';
-	import { fetchAndCreateProjectFromGitHub } from '#lib/client/importGitHubProject.ts';
+	import {
+		confirmRemoveFolder,
+		moveProjectToFolder,
+		promptNewFolder,
+		promptRenameFolder
+	} from '#lib/client/projectFolderOps.ts';
+	import {
+		createProjectFromFolder,
+		createProjectFromTypFile,
+		createProjectsFromZip,
+		exportAllProjectsZip,
+		exportProjectZip
+	} from '#lib/client/projectIO.ts';
 	import {
 		deleteLink,
 		fetchLinks,
@@ -52,12 +61,11 @@
 		type GitHubLinkInfo,
 		type PushConflictInfo
 	} from '#lib/client/github.ts';
-	import { browserFileToProjectFile } from '#lib/preloadFiles.ts';
-	import { basename, isInside, normalizeProjectPath, reparent } from '#lib/paths.ts';
-	import { buildProjectZip, buildProjectsZip, parseProjectZip, safeFileName } from '#lib/client/projectZip.ts';
-	import { downloadBytes } from '#lib/client/download.ts';
 	import GitHubLinkDialog from '#lib/components/GitHubLinkDialog.svelte';
 	import PushConflictDialog from '#lib/components/PushConflictDialog.svelte';
+	import CreateProjectDialog from '#lib/home/CreateProjectDialog.svelte';
+	import ImportGitHubDialog from '#lib/home/ImportGitHubDialog.svelte';
+	import MoveProjectDialog from '#lib/home/MoveProjectDialog.svelte';
 
 	const INTRO_KEY = 'typlanets-intro-dismissed';
 
@@ -89,20 +97,13 @@
 	let authError = $state<string | null>(null);
 
 	let createOpen = $state(false);
-	let createName = $state('');
-	let createMode = $state<EditorMode>('pdf');
-	let createFolder = $state('');
-	let creating = $state(false);
+	let createInit = $state<{ mode: EditorMode; folder: string }>({ mode: 'pdf', folder: '' });
 
 	let moving = $state<ProjectSummary | null>(null);
-	let moveTarget = $state('');
 	/** プロジェクトをドラッグ中に重なっているフォルダ（'' はフォルダの外） */
 	let dropTarget = $state<string | null>(null);
 
 	let importOpen = $state(false);
-	let importUrl = $state('');
-	let importing = $state(false);
-	let importError = $state<string | null>(null);
 
 	let linkingProject = $state<ProjectSummary | null>(null);
 	let pushingId = $state<string | null>(null);
@@ -189,142 +190,48 @@
 		} catch {}
 	}
 
-	async function requestPersistence() {
-		try {
-			if (navigator.storage?.persist && !(await navigator.storage.persisted())) {
-				await navigator.storage.persist();
-			}
-		} catch {}
-	}
-
 	/* ---------------- 作成・インポート ---------------- */
 
 	function openCreate(mode: EditorMode = 'pdf', folder = '') {
-		createName = '';
-		createMode = mode;
-		createFolder = folder;
+		createInit = { mode, folder };
 		createOpen = true;
 	}
 
-	async function create(e: SubmitEvent) {
-		e.preventDefault();
-		if (creating) return;
-		creating = true;
-		try {
-			// main.typ には既定フォントの指定だけを書く（すべて「指定しない」なら空）
-			const preamble = buildFontPreamble(preferences.defaultFonts);
-			const created = await projectRepo.createProject(
-				createName.trim() || t('無題のプロジェクト'),
-				[{ path: 'main.typ', kind: 'text', content: preamble ? `${preamble}\n` : '', updatedAt: Date.now() }],
-				{
-					mode: createMode,
-					slideAspect: createMode === 'slide' ? '16:9' : undefined,
-					entryFile: 'main.typ',
-					projectFolder: createFolder || undefined
-				}
-			);
-			requestPersistence();
-			await goto(`/editor/${created.id}`);
-		} finally {
-			creating = false;
-		}
+	/** 入力の value を空にして、選ばれたファイルを返す（同じファイルをもう一度選べるように） */
+	function takeFiles(e: Event): File[] {
+		const input = e.currentTarget as HTMLInputElement;
+		const files = Array.from(input.files ?? []);
+		input.value = '';
+		return files;
 	}
 
 	async function openTypFile(e: Event) {
-		const input = e.currentTarget as HTMLInputElement;
-		const file = input.files?.[0];
-		input.value = '';
-		if (!file) return;
-		const path = normalizeProjectPath(file.name) ?? 'main.typ';
-		const created = await projectRepo.createProject(file.name.replace(/\.typ$/i, '') || t('読み込んだドキュメント'), [
-			{ path, kind: 'text', content: await file.text(), updatedAt: Date.now() }
-		]);
-		requestPersistence();
-		await goto(`/editor/${created.id}`);
+		const [file] = takeFiles(e);
+		if (file) await goto(`/editor/${await createProjectFromTypFile(file)}`);
 	}
 
 	async function openFolder(e: Event) {
-		const input = e.currentTarget as HTMLInputElement;
-		const list = Array.from(input.files ?? []);
-		input.value = '';
-		if (list.length === 0) return;
-
-		let folderName = t('読み込んだフォルダ');
-		const files: ProjectFile[] = [];
-		for (const file of list) {
-			const rel = file.webkitRelativePath || file.name;
-			const parts = rel.split('/');
-			if (parts.length > 1) folderName = parts[0];
-			const inner = parts.length > 1 ? parts.slice(1).join('/') : file.name;
-			// .git などの隠しファイル・フォルダは読み込まない
-			if (inner.split('/').some((seg) => seg.startsWith('.'))) continue;
-			const path = normalizeProjectPath(inner);
-			if (!path) continue;
-			files.push(await browserFileToProjectFile(file, path));
-		}
-		if (files.length === 0) {
-			toast.error(t('読み込めるファイルがありませんでした。'));
-			return;
-		}
-		const created = await projectRepo.createProject(folderName, files);
-		requestPersistence();
-		await goto(`/editor/${created.id}`);
-	}
-
-	async function importFromGitHub(e: SubmitEvent) {
-		e.preventDefault();
-		if (!importUrl.trim() || importing) return;
-		importing = true;
-		importError = null;
-		try {
-			const id = await fetchAndCreateProjectFromGitHub({ repo: importUrl });
-			requestPersistence();
-			importOpen = false;
-			await goto(`/editor/${id}`);
-		} catch (err) {
-			importError = err instanceof Error ? err.message : t('インポートに失敗しました。');
-		} finally {
-			importing = false;
-		}
+		const files = takeFiles(e);
+		if (files.length === 0) return;
+		const id = await createProjectFromFolder(files);
+		if (id) await goto(`/editor/${id}`);
+		else toast.error(t('読み込めるファイルがありませんでした。'));
 	}
 
 	async function importZip(e: Event) {
-		const input = e.currentTarget as HTMLInputElement;
-		const file = input.files?.[0];
-		input.value = '';
+		const [file] = takeFiles(e);
 		if (!file) return;
 		try {
-			const imported = parseProjectZip(new Uint8Array(await file.arrayBuffer()), file.name.replace(/\.zip$/i, ''));
-			const created = [];
-			for (const p of imported) {
-				created.push(
-					await projectRepo.createProject(p.name, p.files, {
-						mode: p.mode,
-						slideAspect: p.slideAspect,
-						entryFile: p.entryFile,
-						preloadFiles: p.preloadFiles,
-						folders: p.folders,
-						preloadFolders: p.preloadFolders,
-						projectFolder: p.projectFolder
-					})
-				);
-			}
-			requestPersistence();
-			if (created.length === 1) {
-				await goto(`/editor/${created[0].id}`);
+			const ids = await createProjectsFromZip(file);
+			if (ids.length === 1) {
+				await goto(`/editor/${ids[0]}`);
 			} else {
 				await refresh();
-				toast.success(t`${created.length} 件のプロジェクトを読み込みました。`);
+				toast.success(t`${ids.length} 件のプロジェクトを読み込みました。`);
 			}
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : t('zip を読み込めませんでした。'));
 		}
-	}
-
-	async function exportZip(p: ProjectSummary) {
-		const full = await projectRepo.getProject(p.id);
-		if (!full) return;
-		downloadBytes(buildProjectZip(full), `${safeFileName(full.name)}.zip`, 'application/zip');
 	}
 
 	let exportingAll = $state(false);
@@ -333,11 +240,8 @@
 		if (exportingAll) return;
 		exportingAll = true;
 		try {
-			const all = (await Promise.all(projects.map((p) => projectRepo.getProject(p.id)))).filter((p) => p !== null);
-			if (all.length === 0) return;
-			const date = new Date().toLocaleDateString('sv-SE'); // YYYY-MM-DD
-			downloadBytes(buildProjectsZip(all), `typlanets-backup-${date}.zip`, 'application/zip');
-			toast.success(t`${all.length} 件のプロジェクトを書き出しました。`);
+			const count = await exportAllProjectsZip(projects.map((p) => p.id));
+			if (count > 0) toast.success(t`${count} 件のプロジェクトを書き出しました。`);
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : t('書き出しに失敗しました。'));
 		} finally {
@@ -359,98 +263,31 @@
 		{
 			label: t('GitHub リポジトリから'),
 			icon: Github,
-			onSelect: () => {
-				importUrl = '';
-				importError = null;
-				importOpen = true;
-			}
+			onSelect: () => (importOpen = true)
 		}
 	]);
 
 	/* ---------------- フォルダ ---------------- */
 
-	function validateFolder({ parent = '', current }: { parent?: string; current?: string } = {}) {
-		return (raw: string) => {
-			const name = normalizeFolderPath(raw);
-			if (!name) return t('名前を入力してください。');
-			if (name.split('/').some((part) => part.length > 100)) return t('100 文字以内で入力してください。');
-			const path = parent ? `${parent}/${name}` : name;
-			if (path === current) return null;
-			if (current && isInside(path, current)) return t('フォルダを自分自身の中には移動できません。');
-			if (projectFolders.list.includes(path)) return t('同じ名前のフォルダがすでにあります。');
-			return null;
-		};
-	}
-
 	async function newFolder(parent = '') {
-		const name = await dialogs.prompt({
-			title: t('新しいフォルダ'),
-			message: parent ? t`「${parent}」の中に作成します。` : t('プロジェクトを整理するためのフォルダです。'),
-			label: t('フォルダ名'),
-			confirmLabel: t('作成'),
-			validate: validateFolder({ parent })
-		});
-		const path = normalizeFolderPath(`${parent}/${name ?? ''}`);
-		if (name === null || !path) return;
-		query = '';
-		projectFolders.add(path);
+		if (await promptNewFolder(parent)) query = '';
 	}
 
 	async function renameFolder(from: string) {
-		const raw = await dialogs.prompt({
-			title: t('フォルダの名前を変更'),
-			label: t('フォルダ名（「/」で場所も変更できます）'),
-			defaultValue: from,
-			selectRange: [from.length - basename(from).length, from.length],
-			confirmLabel: t('変更'),
-			validate: validateFolder({ current: from })
-		});
-		const to = normalizeFolderPath(raw ?? '');
-		if (!to || to === from) return;
-		await relocateProjects(from, (folder) => reparent(folder, from, to));
-		projectFolders.rename(from, to);
-		await refresh();
+		if (await promptRenameFolder(from, projects)) await refresh();
 	}
 
 	async function removeFolder(path: string) {
-		const count = projects.filter((p) => p.projectFolder && isInside(p.projectFolder, path)).length;
-		const hasChildren = projectFolders.list.some((f) => f !== path && isInside(f, path));
-		const parent = liftOut(path, path);
-		const contents = [count > 0 && t`${count} 件のプロジェクト`, hasChildren && t('サブフォルダ')].filter(Boolean).join(t('と'));
-		const ok = await dialogs.confirm({
-			title: t`フォルダ「${basename(path)}」を削除しますか？`,
-			message: contents ? t`中の${contents}は削除されず、${parent ? t`「${parent}」` : t('フォルダの外')}に移ります。` : t('空のフォルダです。'),
-			confirmLabel: t('削除'),
-			danger: true
-		});
-		if (!ok) return;
-		await relocateProjects(path, (folder) => liftOut(folder, path));
-		projectFolders.remove(path);
-		await refresh();
-	}
-
-	/** dir 以下（サブフォルダも含む）にあるプロジェクトのフォルダを付け替える */
-	async function relocateProjects(dir: string, to: (folder: string) => string) {
-		for (const folder of projectFolders.list.filter((f) => isInside(f, dir))) {
-			const ids = projects.filter((p) => p.projectFolder === folder).map((p) => p.id);
-			if (ids.length > 0) await projectRepo.setProjectFolder(ids, to(folder) || undefined);
-		}
+		if (await confirmRemoveFolder(path, projects)) await refresh();
 	}
 
 	async function moveTo(id: string, folder: string) {
-		const target = projects.find((p) => p.id === id);
-		if (!target || (target.projectFolder ?? '') === folder) return;
-		await projectRepo.setProjectFolder([id], folder || undefined);
-		if (folder) projectFolders.expand(folder);
-		await refresh();
+		if (await moveProjectToFolder(id, folder, projects)) await refresh();
 	}
 
-	async function submitMove(e: SubmitEvent) {
-		e.preventDefault();
-		if (!moving) return;
-		const id = moving.id;
+	async function submitMove(id: string, folder: string) {
 		moving = null;
-		await moveTo(id, moveTarget);
+		await moveTo(id, folder);
 	}
 
 	function folderMenu(name: string): MenuItem[] {
@@ -553,16 +390,13 @@
 		const link = links[p.id];
 		const items: MenuItem[] = [
 			{ label: t('名前を変更'), icon: Pencil, onSelect: () => rename(p) },
-			{ label: t('zip で書き出し'), icon: Download, onSelect: () => exportZip(p) }
+			{ label: t('zip で書き出し'), icon: Download, onSelect: () => exportProjectZip(p.id) }
 		];
 		if (projectFolders.list.length > 0) {
 			items.push({
 				label: t('フォルダに移動'),
 				icon: FolderInput,
-				onSelect: () => {
-					moveTarget = p.projectFolder ?? '';
-					moving = p;
-				}
+				onSelect: () => (moving = p)
 			});
 		}
 		if (session.state.authenticated) {
@@ -816,98 +650,16 @@
 	{/if}
 </div>
 
-{#snippet folderSelect(value: string, onChange: (value: string) => void)}
-	<select class="select" {value} onchange={(e) => onChange(e.currentTarget.value)}>
-		<option value="">{t('なし')}</option>
-		{#each projectFolders.list as name (name)}
-			<option value={name}>{name}</option>
-		{/each}
-	</select>
-{/snippet}
+<MoveProjectDialog project={moving} onMove={submitMove} onClose={() => (moving = null)} />
 
-<Modal open={moving !== null} title={t('フォルダに移動')} description={moving?.name} onClose={() => (moving = null)}>
-	<form id="move-form" class="form" onsubmit={submitMove}>
-		<label class="field">
-			<span class="field-label">{t('移動先')}</span>
-			{@render folderSelect(moveTarget, (v) => (moveTarget = v))}
-		</label>
-	</form>
-	{#snippet footer()}
-		<Button onclick={() => (moving = null)}>{t('キャンセル')}</Button>
-		<Button variant="primary" type="submit" form="move-form">{t('移動')}</Button>
-	{/snippet}
-</Modal>
+<CreateProjectDialog
+	open={createOpen}
+	initialMode={createInit.mode}
+	initialFolder={createInit.folder}
+	onClose={() => (createOpen = false)}
+/>
 
-<Modal open={createOpen} title={t('新規プロジェクト')} onClose={() => (createOpen = false)}>
-	<form id="create-form" class="form" onsubmit={create}>
-		<label class="field">
-			<span class="field-label">{t('プロジェクト名')}</span>
-			<!-- svelte-ignore a11y_autofocus -->
-			<input class="input" bind:value={createName} placeholder={t('無題のプロジェクト')} autofocus />
-		</label>
-		<div class="field">
-			<span class="field-label">{t('種類')}</span>
-			<SegmentedControl
-				label={t('プロジェクトの種類')}
-				value={createMode}
-				onChange={(mode) => (createMode = mode)}
-				options={[
-					{ value: 'pdf', label: t('ドキュメント'), icon: FileText },
-					{ value: 'slide', label: t('スライド'), icon: Presentation }
-				]}
-			/>
-			<span class="field-hint">
-				{createMode === 'slide' ? t('スライドをカード形式で編集できます。') : t('レポートや論文などのドキュメントです。')}
-				{t('あとから切り替えることもできます。')}
-			</span>
-		</div>
-		{#if projectFolders.list.length > 0}
-			<label class="field">
-				<span class="field-label">{t('フォルダ')}</span>
-				{@render folderSelect(createFolder, (v) => (createFolder = v))}
-			</label>
-		{/if}
-	</form>
-	{#snippet footer()}
-		<Button onclick={() => (createOpen = false)}>{t('キャンセル')}</Button>
-		<Button variant="primary" type="submit" form="create-form" loading={creating}>{t('作成')}</Button>
-	{/snippet}
-</Modal>
-
-<Modal
-	open={importOpen}
-	title={t('GitHub リポジトリから読み込む')}
-	description={t('公開リポジトリの URL または owner/repo')}
-	dismissible={!importing}
-	onClose={() => (importOpen = false)}
->
-	<form id="import-form" class="form" onsubmit={importFromGitHub}>
-		{#if importError}<Banner tone="danger">{importError}</Banner>{/if}
-		<label class="field">
-			<span class="field-label">{t('リポジトリ')}</span>
-			<!-- svelte-ignore a11y_autofocus -->
-			<input
-				class="input mono"
-				bind:value={importUrl}
-				placeholder="https://github.com/owner/repo/tree/main/docs"
-				disabled={importing}
-				autofocus
-			/>
-			<span class="field-hint">
-				{t('ブランチやフォルダを含む URL も使えます。')}
-				{session.state.authenticated
-					? t('連携中のアカウントで見られる非公開リポジトリも読み込めます。')
-					: t('非公開リポジトリを読み込むにはサインインしてください。')}
-			</span>
-		</label>
-	</form>
-	{#snippet footer()}
-		<Button onclick={() => (importOpen = false)} disabled={importing}>{t('キャンセル')}</Button>
-		<Button variant="primary" type="submit" form="import-form" loading={importing} disabled={!importUrl.trim()}>
-			{t('読み込む')}
-		</Button>
-	{/snippet}
-</Modal>
+<ImportGitHubDialog open={importOpen} onClose={() => (importOpen = false)} />
 
 {#if linkingProject}
 	<GitHubLinkDialog
@@ -1363,16 +1115,6 @@
 	.footnote {
 		color: var(--text-subtle);
 		font-size: var(--fs-sm);
-	}
-
-	.form {
-		display: flex;
-		flex-direction: column;
-		gap: 16px;
-	}
-
-	.form .input {
-		width: 100%;
 	}
 
 </style>

@@ -8,9 +8,9 @@ import {
 	isArtifactExpired,
 	readArtifactR2Meta,
 	toArtifactSummary
-} from '../../../../lib/server/artifacts';
-import { requireUser } from '../../../../lib/server/auth';
-import type { ArtifactPageDimension, PublishedArtifactDetail } from '../../../../lib/types/artifacts';
+} from '#lib/server/artifacts.ts';
+import { requireUser } from '#lib/server/auth.ts';
+import type { ArtifactPageDimension, PublishedArtifactDetail } from '#lib/types/artifacts.ts';
 
 
 /**

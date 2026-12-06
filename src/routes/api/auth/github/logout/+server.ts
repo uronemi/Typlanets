@@ -1,5 +1,5 @@
 import { json } from '@sveltejs/kit';
-import { destroyUserSession } from '../../../../../lib/server/auth';
+import { destroyUserSession } from '#lib/server/auth.ts';
 import type { RequestHandler } from './$types';
 
 /** このブラウザのセッションだけを破棄する（GitHub 連携は維持） */

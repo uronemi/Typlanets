@@ -23,7 +23,7 @@
 	import Modal from '#lib/ui/Modal.svelte';
 	import Spinner from '#lib/ui/Spinner.svelte';
 	import SegmentedControl from '#lib/ui/SegmentedControl.svelte';
-	import Editor from '#lib/Editor.svelte';
+	import Editor from '#lib/components/Editor.svelte';
 	import FontManager from '#lib/components/FontManager.svelte';
 	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
 	import { toast } from '#lib/ui/toast.svelte.ts';

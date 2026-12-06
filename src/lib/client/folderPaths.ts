@@ -1,4 +1,4 @@
-import { basename, dirname, isInside, reparent } from '../paths';
+import { basename, dirname, isInside, reparent } from '#lib/paths.ts';
 
 /** プロジェクト一覧のフォルダのパス（"親/子"）を整える。空なら undefined */
 export function normalizeFolderPath(raw: string | undefined): string | undefined {

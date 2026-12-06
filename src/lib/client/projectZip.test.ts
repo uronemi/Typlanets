@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { strToU8, unzipSync, zipSync } from 'fflate';
-import type { Project } from '../storage/types';
+import type { Project } from '#lib/storage/types.ts';
 import { buildProjectZip, buildProjectsZip, parseProjectZip, ZipLimitError, ZIP_MAX_FILES } from './projectZip.ts';
 
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);

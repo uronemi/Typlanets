@@ -283,7 +283,7 @@ function parseDiagnostics(list: unknown): Diagnostic[] {
 }
 
 // "1:2-1:9"（0 始まり）を 1 始まりの行・列に変換する
-function parseDiagnostic(raw: any): Diagnostic {
+function parseDiagnostic(raw: Partial<Record<'range' | 'severity' | 'path' | 'message', unknown>> | null | undefined): Diagnostic {
   const range = String(raw?.range ?? '');
   const m = range.match(/^(\d+):(\d+)-(\d+):(\d+)$/);
   const startLine = m ? Number(m[1]) + 1 : 1;

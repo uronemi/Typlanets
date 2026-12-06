@@ -25,10 +25,11 @@ Local secrets live in `.dev.vars` (gitignored): `GITHUB_CLIENT_ID`, `GITHUB_CLIE
 
 ## Conventions that bite
 
-- **Imports use `#lib/...` (package.json `imports`), not `$lib`.** The target must be an exact file: write `#lib/paths.ts`, `#lib/storage/index.ts`, `#lib/ui/toast.svelte.ts`; `.svelte` files resolve as-is.
+- **Imports use `#lib/...` (package.json `imports`), not `$lib`.** The target must be an exact file: write `#lib/paths.ts`, `#lib/storage/index.ts`, `#lib/ui/toast.svelte.ts`; `.svelte` files resolve as-is. Use `./` only for same-directory siblings; never `../` (always `#lib/...`).
 - **No `{@html}` for typst output.** typst.ts SVG carries global CSS (`svg { fill: none }` etc.) — render it via `src/lib/editor/SvgView.svelte` (Shadow DOM).
 - **No `window.alert/confirm/prompt`.** Use `dialogs` (`#lib/ui/dialogs.svelte.ts`) and `toast` (`#lib/ui/toast.svelte.ts`); hosts are mounted in `src/routes/+layout.svelte`.
 - UI primitives live in `src/lib/ui/` (Button, IconButton, Modal on native `<dialog>`, Menu, Popover, SegmentedControl, Badge, Banner). Colors/sizes come from CSS tokens in `src/app.css` (theme "Night Sky", light/dark via `prefers-color-scheme` + `:root[data-theme]`). Gradient (`--grad-sky`) is reserved for brand surfaces (headers, primary buttons, viewer chrome).
+- UI strings are Japanese source text; `src/lib/ui/i18n.en.ts` maps them to English (`t('…')`). Missing keys fall back to the Japanese text.
 - lucide has no brand icons — use `#lib/ui/GitHubIcon.svelte`.
 
 ## Architecture
@@ -49,8 +50,9 @@ Local secrets live in `.dev.vars` (gitignored): `GITHUB_CLIENT_ID`, `GITHUB_CLIE
 - Folders: `Project.folders` / `preloadFolders` hold explicitly created (possibly empty) folders; other folders are derived from file paths (`ProjectSession.folders(scope)`). Empty folders survive zip (directory entries) but not GitHub push (git has no empty dirs).
 - Project-list folders are separate from those: `Project.projectFolder` holds the folder path (`parent/child`, helpers in `client/folderPaths.ts`); `client/projectFolders.svelte.ts` (localStorage) keeps empty folders and collapse state. Only export-all zips carry `projectFolder`.
 - Editor extras: `editor/completion.ts` adds a project-aware CodeMirror completion source (file paths in `#image("…")`/`#import`, labels from other files) via `EditorState.languageData` — the source function must be created once, not per call. `editor/projectSearch.ts` + `ProjectSearch.svelte` (sidebar tab, Ctrl+Shift+F) use `ProjectSession.textFiles()` / `replaceInFiles()`.
+- Home page (`routes/(app)/+page.svelte`) is glue: create/import/export logic is in `client/projectIO.ts`, folder operations in `client/projectFolderOps.ts`, and its dialogs in `src/lib/home/`.
 - `components/SlideShow.svelte`: fullscreen presentation shared by `PreviewPane` (SvgView pages) and `/v/[slug]` (img pages).
-- `src/service-worker.ts` (uses `$app/manifest`): precaches build files + `/` + an editor shell (`/editor/[id]` is `ssr = false`), cache-first for `/wasm`, `/fonts`, `/api/packages/preview`, public `/api/fonts/<id>/<file>`; no `skipWaiting`. Not active under `npm run dev` — test with `npm run build && npx wrangler dev`.
+- `src/service-worker/index.ts` (own `tsconfig.json`; uses `$app/manifest`): precaches build files + `/` + an editor shell (`/editor/[id]` is `ssr = false`), cache-first for `/wasm`, `/fonts`, `/api/packages/preview`, public `/api/fonts/<id>/<file>`; no `skipWaiting`. Not active under `npm run dev` — test with `npm run build && npx wrangler dev`.
 - Shared client modules: `client/session.svelte.ts` (login state, login URL with `return_to`), `client/github.ts` (link API, `pushProject`, git blob SHA), `client/preferences.svelte.ts` (default fonts; localStorage when logged out), `client/tarball.ts` (GitHub import tar.gz parsing).
 
 ### Device sync (signed in only)
@@ -62,7 +64,7 @@ Local secrets live in `.dev.vars` (gitignored): `GITHUB_CLIENT_ID`, `GITHUB_CLIE
 
 ### Server (Cloudflare Worker)
 
-- Bindings `DB` (D1) and `BUCKET` (R2), accessed via `import { env } from 'cloudflare:workers'`.
+- Bindings `DB` (D1) and `BUCKET` (R2), accessed via `import { env } from 'cloudflare:workers'`. D1 queries live in `src/lib/server/db/` split by domain (`users`, `githubConnection`, `githubLinks`, `fonts`, `sync`).
 - **Auth model: logged-out users are local-only.** There is no shared/anonymous server user. `src/hooks.server.ts` resolves `locals.user` from the session cookie (`__Host-typlanets_session` on https; SHA-256 hash stored in `sessions`), then **returns 401 for every `/api/**` route not in `PUBLIC_API_RULES`** — add new public endpoints there explicitly. Routes still call `requireUser(locals)` for typing. hooks also rejects cross-origin mutations (Origin / Sec-Fetch-Site) and sets security headers.
 - In API routes, return `json(..., { status })` rather than `throw error()` (dev SSR dep-optimization can duplicate `@sveltejs/kit` and turn HttpErrors into 500s; `vite.config.ts` also excludes kit from SSR optimizeDeps).
 - OAuth (`api/auth/github/*`): state + PKCE in a cookie scoped to `/api/auth/github`, sanitized `return_to`, session rotation on login. `logout` = this browser's session; `disconnect` = revoke GitHub grant + delete token + all sessions.

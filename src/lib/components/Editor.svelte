@@ -9,8 +9,8 @@
   import { tags as t } from '@lezer/highlight';
   import { typst_lezer, typstLezerLinter } from 'codemirror-lang-typst/lezer';
   import { onMount } from 'svelte';
-  import type { Diagnostic } from './compiler';
-  import { projectCompletionSource, type CompletionData } from './editor/completion';
+  import type { Diagnostic } from '#lib/compiler.ts';
+  import { projectCompletionSource, type CompletionData } from '#lib/editor/completion.ts';
 
   let {
     value = $bindable(''),

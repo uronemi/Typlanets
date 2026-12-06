@@ -1,15 +1,12 @@
 import { json } from '@sveltejs/kit';
-import {
-	getGitHubLinkByResource,
-	getValidGitHubAccessToken,
-	updateGitHubLinkSyncState
-} from '../../../../lib/server/db';
-import { requireUser } from '../../../../lib/server/auth';
+import { getValidGitHubAccessToken } from '#lib/server/db/githubConnection.ts';
+import { getGitHubLinkByResource, updateGitHubLinkSyncState } from '#lib/server/db/githubLinks.ts';
+import { requireUser } from '#lib/server/auth.ts';
 import {
 	GitHubApiError,
 	pushProjectFilesToGitHub,
 	type PushFileInput
-} from '../../../../lib/server/github';
+} from '#lib/server/github.ts';
 import type { RequestHandler } from './$types';
 
 const SYNC_LOCK_TIMEOUT_MS = 60_000;

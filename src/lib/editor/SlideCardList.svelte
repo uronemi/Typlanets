@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { ArrowDown, ArrowUp, Ellipsis, GripVertical, Pencil, Plus, Trash2, Settings2 } from '@lucide/svelte';
-	import Editor from '#lib/Editor.svelte';
+	import Editor from '#lib/components/Editor.svelte';
 	import Button from '#lib/ui/Button.svelte';
 	import Badge from '#lib/ui/Badge.svelte';
 	import Menu, { type MenuItem } from '#lib/ui/Menu.svelte';

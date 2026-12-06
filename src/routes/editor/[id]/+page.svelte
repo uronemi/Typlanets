@@ -3,7 +3,7 @@
 	import { onMount, tick, untrack } from 'svelte';
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { Code, Copy, Download, Ellipsis, Eye, FileUp, Files, LayoutList, House, Search } from '@lucide/svelte';
-	import Editor from '#lib/Editor.svelte';
+	import Editor from '#lib/components/Editor.svelte';
 	import Button from '#lib/ui/Button.svelte';
 	import Modal from '#lib/ui/Modal.svelte';
 	import Menu, { type MenuItem } from '#lib/ui/Menu.svelte';

@@ -1,11 +1,12 @@
 import { env } from 'cloudflare:workers';
-import { saveGitHubConnection, upsertGitHubUser } from '../../../../../lib/server/db';
+import { saveGitHubConnection } from '#lib/server/db/githubConnection.ts';
+import { upsertGitHubUser } from '#lib/server/db/users.ts';
 import {
 	createUserSession,
 	destroyUserSession,
 	purgeExpiredSessions,
 	sanitizeReturnTo
-} from '../../../../../lib/server/auth';
+} from '#lib/server/auth.ts';
 import type { RequestHandler } from './$types';
 
 const OAUTH_STATE_COOKIE = 'gh_oauth_state';

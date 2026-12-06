@@ -1,5 +1,5 @@
 import { t } from '#lib/ui/i18n.svelte.ts';
-import type { Project, ProjectFile } from '../storage';
+import type { Project, ProjectFile } from '#lib/storage/index.ts';
 
 export type AutoPushMode = 'inherit' | 'enabled' | 'disabled';
 export type SyncStatus = 'synced' | 'dirty' | 'syncing' | 'conflict' | 'error';

@@ -1,15 +1,7 @@
 import { json } from '@sveltejs/kit';
-import {
-	deleteGitHubLink,
-	getGitHubLinkByResource,
-	listGitHubLinks,
-	updateGitHubLinkSettings,
-	upsertGitHubLink,
-	type AutoPushMode,
-	type GitHubResourceType
-} from '../../../../lib/server/db';
-import { requireUser } from '../../../../lib/server/auth';
-import { GitHubApiError, normalizeTargetPath } from '../../../../lib/server/github';
+import { deleteGitHubLink, getGitHubLinkByResource, listGitHubLinks, updateGitHubLinkSettings, upsertGitHubLink, type AutoPushMode, type GitHubResourceType } from '#lib/server/db/githubLinks.ts';
+import { requireUser } from '#lib/server/auth.ts';
+import { GitHubApiError, normalizeTargetPath } from '#lib/server/github.ts';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async ({ url, locals }) => {

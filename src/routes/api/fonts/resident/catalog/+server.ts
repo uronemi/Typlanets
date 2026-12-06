@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
-import { DISTRIBUTED_FONTS } from '../../../../../lib/fontCatalog';
-import { upsertCatalogResidentFont } from '../../../../../lib/server/db';
+import { DISTRIBUTED_FONTS } from '#lib/fontCatalog.ts';
+import { upsertCatalogResidentFont } from '#lib/server/db/fonts.ts';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ request, locals }) => {

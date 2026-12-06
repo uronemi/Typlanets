@@ -4,7 +4,7 @@ import {
 	parseDefaultFonts,
 	validateDefaultFonts,
 	type DefaultFonts
-} from '../fontCatalog';
+} from '#lib/fontCatalog.ts';
 
 const LOCAL_KEY = 'typlanets-default-fonts';
 

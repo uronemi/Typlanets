@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
-import { getValidGitHubAccessToken } from '../../../../lib/server/db';
-import { parseGitHubInput } from '../../../../lib/githubImport';
+import { getValidGitHubAccessToken } from '#lib/server/db/githubConnection.ts';
+import { parseGitHubInput } from '#lib/server/githubImport.ts';
 import type { RequestHandler } from './$types';
 
 // 中継する tarball の上限（圧縮後）

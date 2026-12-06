@@ -1,5 +1,5 @@
 import { json } from '@sveltejs/kit';
-import { listUserResidentFonts } from '../../../../lib/server/db';
+import { listUserResidentFonts } from '#lib/server/db/fonts.ts';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async ({ locals }) => {

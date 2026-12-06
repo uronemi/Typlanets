@@ -1,4 +1,4 @@
-import { normalizeProjectPath } from '../paths';
+import { normalizeProjectPath } from '#lib/paths.ts';
 
 /** 同期する項目の上限（サーバーと端末で共通） */
 export const SYNC_MAX_ITEM_BYTES = 25 * 1024 * 1024;

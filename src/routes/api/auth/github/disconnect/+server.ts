@@ -4,8 +4,8 @@ import {
 	destroyAllUserSessions,
 	destroyUserSession,
 	requireUser
-} from '../../../../../lib/server/auth';
-import { getValidGitHubAccessToken, removeGitHubConnection } from '../../../../../lib/server/db';
+} from '#lib/server/auth.ts';
+import { getValidGitHubAccessToken, removeGitHubConnection } from '#lib/server/db/githubConnection.ts';
 import type { RequestHandler } from './$types';
 
 /**
