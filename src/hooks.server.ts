@@ -46,6 +46,8 @@ function isPublicApi(method: string, pathname: string): boolean {
 	return PUBLIC_API_RULES.some((r) => r.methods.includes(m) && r.pattern.test(pathname));
 }
 
+const NOINDEX_PREFIXES = ['/v', '/api', '/editor', '/settings', '/open'];
+
 function applySecurityHeaders(response: Response, url: URL): void {
 	const h = response.headers;
 	const set = (name: string, value: string) => {
@@ -58,8 +60,8 @@ function applySecurityHeaders(response: Response, url: URL): void {
 	if (url.protocol === 'https:') {
 		set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
 	}
-	// 共有リンクは検索エンジンに載せない
-	if (url.pathname.startsWith('/v/') || url.pathname.startsWith('/api/')) {
+	// 共有リンク・API・個人の画面は検索エンジンに載せない（トップだけを載せる）
+	if (NOINDEX_PREFIXES.some((p) => url.pathname === p || url.pathname.startsWith(`${p}/`))) {
 		set('X-Robots-Tag', 'noindex, nofollow');
 	}
 }

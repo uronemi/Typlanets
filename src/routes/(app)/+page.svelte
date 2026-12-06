@@ -57,8 +57,29 @@
 	import { downloadBytes } from '#lib/client/download.ts';
 	import GitHubLinkDialog from '#lib/components/GitHubLinkDialog.svelte';
 	import PushConflictDialog from '#lib/components/PushConflictDialog.svelte';
+	import HomeAbout from '#lib/components/HomeAbout.svelte';
 
 	const INTRO_KEY = 'typlanets-intro-dismissed';
+	const HAS_PROJECTS_KEY = 'typlanets-has-projects';
+
+	const TITLE = 'Typlanets - ブラウザで使える Typst エディタ';
+	const DESCRIPTION =
+		'Typlanets は、Typst のドキュメントとスライドをブラウザだけで書けるエディタです。インストールもアカウント登録も不要。日本語フォントに対応し、オフラインでも編集できます。';
+	const jsonLd = (origin: string) =>
+		JSON.stringify([
+			{ '@context': 'https://schema.org', '@type': 'WebSite', name: 'Typlanets', url: `${origin}/`, inLanguage: 'ja' },
+			{
+				'@context': 'https://schema.org',
+				'@type': 'WebApplication',
+				name: 'Typlanets',
+				url: `${origin}/`,
+				description: DESCRIPTION,
+				applicationCategory: 'DesignApplication',
+				operatingSystem: 'Web',
+				inLanguage: 'ja',
+				offers: { '@type': 'Offer', price: '0', priceCurrency: 'JPY' }
+			}
+		]).replace(/</g, '\\u003c');
 
 	let projects = $state<ProjectSummary[]>([]);
 	let loading = $state(true);
@@ -121,7 +142,17 @@
 		}));
 		projectFolders.load(list.flatMap((p) => (p.projectFolder ? [p.projectFolder] : [])));
 		projects = list;
+		// 紹介を出すかどうかを、次回の読み込み前（app.html）に判断できるよう覚えておく
+		const has = list.length > 0 || projectFolders.list.length > 0;
+		document.documentElement.toggleAttribute('data-has-projects', has);
+		try {
+			if (has) localStorage.setItem(HAS_PROJECTS_KEY, '1');
+			else localStorage.removeItem(HAS_PROJECTS_KEY);
+		} catch {}
 	}
+
+	// 紹介はプロジェクトが無い人（と、検索エンジン）向け。読み込み中も出して SSR の HTML に含める
+	const showAbout = $derived(loading || (projects.length === 0 && projectFolders.list.length === 0));
 
 	async function loadLinks() {
 		await session.load();
@@ -567,7 +598,21 @@
 	}
 </script>
 
-<svelte:head><title>プロジェクト - Typlanets</title></svelte:head>
+<svelte:head>
+	<title>{TITLE}</title>
+	<meta name="google-site-verification" content="5Ge6SWHqQO9RsCd11xvae-dXlHbaOxZdNcGyuUrFnBQ" />
+	<meta name="description" content={DESCRIPTION} />
+	<link rel="canonical" href="{page.url.origin}/" />
+	<meta property="og:type" content="website" />
+	<meta property="og:site_name" content="Typlanets" />
+	<meta property="og:locale" content="ja_JP" />
+	<meta property="og:title" content={TITLE} />
+	<meta property="og:description" content={DESCRIPTION} />
+	<meta property="og:url" content="{page.url.origin}/" />
+	<meta property="og:image" content="{page.url.origin}/icons/og.png" />
+	<meta name="twitter:card" content="summary_large_image" />
+	{@html `<script type="application/ld+json">${jsonLd(page.url.origin)}</script>`}
+</svelte:head>
 
 <input bind:this={fileInput} type="file" accept=".typ,.txt" hidden onchange={openTypFile} />
 <input bind:this={folderInput} type="file" webkitdirectory multiple hidden onchange={openFolder} />
@@ -671,7 +716,11 @@
 		<Banner tone="danger" onDismiss={() => (authError = null)}>{authError}</Banner>
 	{/if}
 
-	{#if session.loaded && !session.state.authenticated && !introDismissed}
+	{#if showAbout}
+		<HomeAbout />
+	{/if}
+
+	{#if session.loaded && !session.state.authenticated && !introDismissed && !showAbout}
 		<section class="intro" aria-label="はじめに">
 			<div class="intro-text">
 				<h2>ブラウザだけで Typst を書く</h2>
@@ -687,7 +736,7 @@
 	{/if}
 
 	<div class="head">
-		<h1>プロジェクト</h1>
+		<svelte:element this={showAbout ? 'h2' : 'h1'} class="head-title">プロジェクト</svelte:element>
 		<div class="head-actions">
 			{#if projects.length > 0}
 				<IconButton
@@ -991,7 +1040,7 @@
 		flex-wrap: wrap;
 	}
 
-	h1 {
+	.head-title {
 		font-size: var(--fs-xl);
 	}
 

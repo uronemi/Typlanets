@@ -20,6 +20,10 @@
 				var t = localStorage.getItem('typlanets-theme');
 				if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
 			} catch (e) {}
+			// プロジェクトを持つ人にはトップの紹介を出さない（SSR の紹介が一瞬見えるのを防ぐ）
+			try {
+				if (localStorage.getItem('typlanets-has-projects') === '1') document.documentElement.dataset.hasProjects = '';
+			} catch (e) {}
 		</script>
 		%sveltekit.head%
 	</head>
