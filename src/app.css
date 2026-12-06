@@ -56,7 +56,7 @@
 	--shadow-pop: 0 12px 32px rgba(10, 18, 48, 0.16), 0 2px 6px rgba(10, 18, 48, 0.08);
 
 	/* 文字組 */
-	--font-sans: 'Inter', 'Noto Sans JP', system-ui, -apple-system, 'Hiragino Sans', sans-serif;
+	--font-sans: 'IBM Plex Sans JP', system-ui, -apple-system, 'Hiragino Sans', sans-serif;
 	--font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 	--fs-xs: 11px;
 	--fs-sm: 12px;
