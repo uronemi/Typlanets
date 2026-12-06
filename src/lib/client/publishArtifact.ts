@@ -1,3 +1,4 @@
+import { t } from '#lib/ui/i18n.svelte.ts';
 export type ArtifactMode = 'slide' | 'pdf';
 
 export interface ArtifactPageDimension {
@@ -67,13 +68,13 @@ export function extractSvgDimensions(svgText: string, pageNumber: number): Artif
 export async function publishArtifact(payload: PublishArtifactPayload): Promise<PublishArtifactResult> {
 	const trimmedTitle = payload.title.trim();
 	if (!trimmedTitle) {
-		throw new Error('タイトルを入力してください。');
+		throw new Error(t('タイトルを入力してください。'));
 	}
 	if (payload.svgPages.length === 0) {
-		throw new Error('公開するページがありません。コンパイルエラーを解消してから再度お試しください。');
+		throw new Error(t('公開するページがありません。コンパイルエラーを解消してから再度お試しください。'));
 	}
 	if (payload.svgPages.length > MAX_PAGES) {
-		throw new Error(`公開できる最大ページ数（${MAX_PAGES}ページ）を超えています。`);
+		throw new Error(t`公開できる最大ページ数（${MAX_PAGES}ページ）を超えています。`);
 	}
 
 	const formData = new FormData();
@@ -84,11 +85,11 @@ export async function publishArtifact(payload: PublishArtifactPayload): Promise<
 		const pageNum = index + 1;
 		const svgBlob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' });
 		if (svgBlob.size > MAX_SVG_BYTES) {
-			throw new Error(`${pageNum} ページ目の SVG サイズが上限（5MB）を超えています。`);
+			throw new Error(t`${pageNum} ページ目の SVG サイズが上限（5MB）を超えています。`);
 		}
 		totalSvgBytes += svgBlob.size;
 		if (totalSvgBytes > MAX_TOTAL_SVG_BYTES) {
-			throw new Error('ページの合計サイズが上限（40MB）を超えています。ページ数や画像サイズを減らしてください。');
+			throw new Error(t('ページの合計サイズが上限（40MB）を超えています。ページ数や画像サイズを減らしてください。'));
 		}
 		pagesMeta.push(extractSvgDimensions(svgText, pageNum));
 		formData.append('pages', svgBlob, `page-${pageNum}.svg`);
@@ -96,10 +97,10 @@ export async function publishArtifact(payload: PublishArtifactPayload): Promise<
 
 	if (payload.allowPdfDownload) {
 		if (!payload.pdfBytes || payload.pdfBytes.byteLength === 0) {
-			throw new Error('配布用 PDF の生成に失敗しました。');
+			throw new Error(t('配布用 PDF の生成に失敗しました。'));
 		}
 		if (payload.pdfBytes.byteLength > MAX_PDF_BYTES) {
-			throw new Error('PDF ファイルサイズが上限（30MB）を超えています。');
+			throw new Error(t('PDF ファイルサイズが上限（30MB）を超えています。'));
 		}
 		const normalizedPdfBytes = new Uint8Array(payload.pdfBytes);
 		const pdfBlob = new Blob([normalizedPdfBytes], { type: 'application/pdf' });
@@ -124,7 +125,7 @@ export async function publishArtifact(payload: PublishArtifactPayload): Promise<
 	});
 
 	if (response.status === 401) {
-		throw new Error('共有リンクの発行にはサインインが必要です。');
+		throw new Error(t('共有リンクの発行にはサインインが必要です。'));
 	}
 
 	if (!response.ok) {

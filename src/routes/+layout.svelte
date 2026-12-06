@@ -4,6 +4,7 @@
 	import favicon from '#lib/assets/favicon.svg';
 	import DialogHost from '#lib/ui/DialogHost.svelte';
 	import ToastHost from '#lib/ui/ToastHost.svelte';
+	import { i18n } from '#lib/ui/i18n.svelte.ts';
 	import { theme } from '#lib/ui/theme.svelte.ts';
 	import { session } from '#lib/client/session.svelte.ts';
 
@@ -11,6 +12,7 @@
 
 	onMount(() => {
 		theme.init();
+		i18n.init();
 		session.load();
 	});
 </script>

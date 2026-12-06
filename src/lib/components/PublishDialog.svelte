@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/ui/i18n.svelte.ts';
 	import {
 		Copy,
 		Check,
@@ -75,10 +76,10 @@
 		submitting = true;
 		errorMessage = null;
 		try {
-			step = 'コンパイル中…';
+			step = t('コンパイル中…');
 			const svgPages = await compileSvgPages();
 			const pdfBytes = allowPdfDownload ? await compilePdfBytes() : null;
-			step = 'アップロード中…';
+			step = t('アップロード中…');
 			const result = await publishArtifact({
 				slug,
 				title,
@@ -93,10 +94,10 @@
 			slug = result.slug;
 			await onPublished(result);
 			toast.success(
-				isUpdate ? 'リンクを更新しました。' : replaced ? '以前のリンクが見つからないため、新しいリンクを発行しました。' : 'リンクを発行しました。'
+				isUpdate ? 'リンクを更新しました。' : replaced ? '以前のリンクが見つからないため、新しいリンクを発行しました。' : t('リンクを発行しました。')
 			);
 		} catch (err) {
-			errorMessage = err instanceof Error ? err.message : '共有リンクの発行に失敗しました。';
+			errorMessage = err instanceof Error ? err.message : t('共有リンクの発行に失敗しました。');
 		} finally {
 			submitting = false;
 			step = '';
@@ -110,26 +111,26 @@
 			copied = true;
 			setTimeout(() => (copied = false), 1800);
 		} catch {
-			toast.error('コピーできませんでした。');
+			toast.error(t('コピーできませんでした。'));
 		}
 	}
 </script>
 
-<Modal {open} title="共有リンク" dismissible={!submitting} {onClose}>
+<Modal {open} title={t('共有リンク')} dismissible={!submitting} {onClose}>
 	{#if !session.state.authenticated}
 		<div class="signin">
-			<p>リンクの発行にはサインインが必要です。</p>
-			<Button variant="primary" icon={Github} href={session.loginUrl()}>GitHub でサインイン</Button>
+			<p>{t('リンクの発行にはサインインが必要です。')}</p>
+			<Button variant="primary" icon={Github} href={session.loginUrl()}>{t('GitHub でサインイン')}</Button>
 		</div>
 	{:else}
 		<form id="publish-form" class="form" onsubmit={submit}>
 			{#if shareUrl}
 				<div class="share">
-					<span class="field-label">公開中の URL</span>
+					<span class="field-label">{t('公開中の URL')}</span>
 					<div class="url-row">
-						<input class="input mono" readonly value={shareUrl} aria-label="共有 URL" onfocus={(e) => e.currentTarget.select()} />
-						<Button icon={copied ? Check : Copy} onclick={copyUrl}>{copied ? 'コピー済み' : 'コピー'}</Button>
-						<Button variant="ghost" icon={ExternalLink} href={shareUrl} target="_blank" aria-label="新しいタブで開く" />
+						<input class="input mono" readonly value={shareUrl} aria-label={t('共有 URL')} onfocus={(e) => e.currentTarget.select()} />
+						<Button icon={copied ? Check : Copy} onclick={copyUrl}>{copied ? t('コピー済み') : t('コピー')}</Button>
+						<Button variant="ghost" icon={ExternalLink} href={shareUrl} target="_blank" aria-label={t('新しいタブで開く')} />
 					</div>
 				</div>
 			{/if}
@@ -137,37 +138,37 @@
 			{#if errorMessage}<Banner tone="danger">{errorMessage}</Banner>{/if}
 
 			<label class="field">
-				<span class="field-label">タイトル</span>
+				<span class="field-label">{t('タイトル')}</span>
 				<input class="input" bind:value={title} maxlength="200" required disabled={submitting} />
 			</label>
 
 			<label class="field">
-				<span class="field-label">有効期限</span>
+				<span class="field-label">{t('有効期限')}</span>
 				<select class="select" bind:value={expiry} disabled={submitting}>
-					<option value="never">無期限</option>
-					<option value="1d">1 日</option>
-					<option value="7d">7 日</option>
-					<option value="30d">30 日</option>
+					<option value="never">{t('無期限')}</option>
+					<option value="1d">{t('1 日')}</option>
+					<option value="7d">{t('7 日')}</option>
+					<option value="30d">{t('30 日')}</option>
 				</select>
-				{#if currentExpiry}<span class="field-hint">現在の期限: {currentExpiry}</span>{/if}
+				{#if currentExpiry}<span class="field-hint">{t`現在の期限: ${currentExpiry}`}</span>{/if}
 			</label>
 
 			<label class="checkbox">
 				<input type="checkbox" bind:checked={allowPdfDownload} disabled={submitting} />
-				<span>閲覧者に PDF のダウンロードを許可する</span>
+				<span>{t('閲覧者に PDF のダウンロードを許可する')}</span>
 			</label>
 
 			<p class="field-hint">
-				リンクを知っている人は誰でも閲覧できます。
+				{t('リンクを知っている人は誰でも閲覧できます。')}
 			</p>
 		</form>
 	{/if}
 
 	{#snippet footer()}
-		<Button onclick={onClose} disabled={submitting}>閉じる</Button>
+		<Button onclick={onClose} disabled={submitting}>{t('閉じる')}</Button>
 		{#if session.state.authenticated}
 			<Button variant="primary" type="submit" form="publish-form" loading={submitting} disabled={!title.trim()}>
-				{submitting ? step : slug ? '最新の内容で更新' : 'リンクを発行'}
+				{submitting ? step : slug ? t('最新の内容で更新') : t('リンクを発行')}
 			</Button>
 		{/if}
 	{/snippet}

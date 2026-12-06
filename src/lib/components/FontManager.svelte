@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/ui/i18n.svelte.ts';
 	import { onMount } from 'svelte';
 	import { Copy, Check, Trash2, Upload } from '@lucide/svelte';
 	import Button from '#lib/ui/Button.svelte';
@@ -56,28 +57,28 @@
 		label: string;
 		family: string;
 		category: CatalogFontCategory;
-		kind: '標準' | '同期' | 'このブラウザのみ';
+		kind: 'builtin' | 'synced' | 'local';
 		note?: string;
 		remove?: () => Promise<void>;
 	}
 
 	const available = $derived<AvailableFont[]>([
-		...TYPST_STANDARD_FONTS.map((t) => ({
-			key: `t:${t.family}`,
-			label: t.family,
-			family: t.family,
-			category: t.category,
-			kind: '標準' as const,
-			note: t.description
+		...TYPST_STANDARD_FONTS.map((f) => ({
+			key: `t:${f.family}`,
+			label: f.family,
+			family: f.family,
+			category: f.category,
+			kind: 'builtin' as const,
+			note: t(f.description)
 		})),
-		...BUILTIN_FONTS.map((b) => ({ key: `b:${b.id}`, label: b.label, family: b.family, category: b.category, kind: '標準' as const })),
+		...BUILTIN_FONTS.map((b) => ({ key: `b:${b.id}`, label: t(b.label), family: b.family, category: b.category, kind: 'builtin' as const })),
 		...DISTRIBUTED_FONTS.map((d) => ({
 			key: `c:${d.id}`,
-			label: d.label,
+			label: t(d.label),
 			family: d.family,
 			category: d.category,
-			kind: '標準' as const,
-			note: `使うと自動で読み込み（${d.approxSizeLabel.replace(/^約 /, '').replace(/ \(.*\)$/, '')}）`
+			kind: 'builtin' as const,
+			note: t`使うと自動で読み込み（${d.approxSizeLabel.replace(/^約 /, '').replace(/ \(.*\)$/, '')}）`
 		})),
 		...uploadedFonts.flatMap((f) =>
 			// 1 ファイルに複数の書体が入っている場合はそれぞれ並べ、削除ボタンは先頭にだけ付ける
@@ -86,7 +87,7 @@
 				label: f.fileName.replace(FONT_FILE_RE, ''),
 				family,
 				category: f.category,
-				kind: f.cloudId ? ('同期' as const) : ('このブラウザのみ' as const),
+				kind: f.cloudId ? ('synced' as const) : ('local' as const),
 				remove: i === 0 ? () => removeUploaded(f) : undefined
 			}))
 		)
@@ -94,11 +95,11 @@
 
 	const knownFamilies = $derived(new Set(available.map((f) => f.family)));
 
-	const KIND_ROWS: { kind: DefaultFontKind; label: string; category: CatalogFontCategory }[] = [
-		{ kind: 'latin', label: '英文', category: 'latin' },
-		{ kind: 'ja', label: '和文', category: 'ja' },
-		{ kind: 'math', label: '数式', category: 'math' }
-	];
+	const KIND_ROWS = $derived<{ kind: DefaultFontKind; label: string; category: CatalogFontCategory }[]>([
+		{ kind: 'latin', label: t('英文'), category: 'latin' },
+		{ kind: 'ja', label: t('和文'), category: 'ja' },
+		{ kind: 'math', label: t('数式'), category: 'math' }
+	])
 
 	/** その分類に合うフォントを先に、それ以外を後に並べる（同じ書体名は 1 つにまとめる） */
 	function optionsFor(category: CatalogFontCategory): { primary: AvailableFont[]; others: AvailableFont[] } {
@@ -139,22 +140,22 @@
 				if (copied === text) copied = '';
 			}, 1500);
 		} catch {
-			toast.error('コピーできませんでした。');
+			toast.error(t('コピーできませんでした。'));
 		}
 	}
 
 	async function removeUploaded(font: UserFont) {
 		const ok = await dialogs.confirm({
-			title: `「${font.family}」を削除しますか？`,
+			title: t`「${font.family}」を削除しますか？`,
 			message: font.cloudId ? 'サーバーに保存したコピーも削除され、他の端末でも使えなくなります。' : undefined,
-			confirmLabel: '削除',
+			confirmLabel: t('削除'),
 			danger: true
 		});
 		if (!ok) return;
 		try {
 			await deleteUserFont(font.id);
 		} catch (err) {
-			toast.error(err instanceof Error ? err.message : '削除できませんでした。');
+			toast.error(err instanceof Error ? err.message : t('削除できませんでした。'));
 			return;
 		}
 		await refresh();
@@ -163,13 +164,13 @@
 
 	function confirmSync(files: File[]): Promise<boolean> {
 		return dialogs.confirm({
-			title: 'フォントをサーバーに保存して同期しますか？',
+			title: t('フォントをサーバーに保存して同期しますか？'),
 			message: [
 				files.map((f) => f.name).join('\n'),
-				'フォントファイルはサーバーに複製され、他の端末にもダウンロードされます。ライセンスがサーバーへの保存と複数端末での利用を許可しているか確認してください。',
-				'OS に付属するフォント（macOS の筑紫丸ゴシックやヒラギノなど）は同期せず、「このブラウザのみ」で追加してください。'
+				t('フォントファイルはサーバーに複製され、他の端末にもダウンロードされます。ライセンスがサーバーへの保存と複数端末での利用を許可しているか確認してください。'),
+				t('OS に付属するフォント（macOS の筑紫丸ゴシックやヒラギノなど）は同期せず、「このブラウザのみ」で追加してください。')
 			].join('\n\n'),
-			confirmLabel: '確認して同期'
+			confirmLabel: t('確認して同期')
 		});
 	}
 
@@ -182,9 +183,9 @@
 		try {
 			const usable = files.filter((file) => {
 				const problem = !FONT_FILE_RE.test(file.name)
-					? '.ttf / .otf / .ttc / .otc ファイルを選択してください。'
+					? t('.ttf / .otf / .ttc / .otc ファイルを選択してください。')
 					: file.size > MAX_FILE_BYTES
-						? '1 ファイルあたりの上限（15 MB）を超えています。'
+						? t('1 ファイルあたりの上限（15 MB）を超えています。')
 						: null;
 				if (problem) toast.error(`${file.name}: ${problem}`);
 				return !problem;
@@ -194,13 +195,13 @@
 				try {
 					added.push((await addUserFont(file, 'latin', { sync })).family);
 				} catch (err) {
-					toast.error(`${file.name}: ${err instanceof Error ? err.message : '追加に失敗しました。'}`);
+					toast.error(t`${file.name}: ${err instanceof Error ? err.message : t('追加に失敗しました。')}`);
 				}
 			}
 			if (added.length === 0) return;
 			await refresh();
 			onFontsChanged?.();
-			toast.success(added.length === 1 ? `「${added[0]}」を追加しました。` : `${added.length} 件のフォントを追加しました。`);
+			toast.success(added.length === 1 ? t`「${added[0]}」を追加しました。` : t`${added.length} 件のフォントを追加しました。`);
 		} finally {
 			uploading = false;
 		}
@@ -236,7 +237,7 @@
 			await preferences.setDefaultFonts({ ...preferences.defaultFonts, [kind]: value });
 			return true;
 		} catch (err) {
-			toast.error(err instanceof Error ? err.message : '保存に失敗しました。');
+			toast.error(err instanceof Error ? err.message : t('保存に失敗しました。'));
 			return false;
 		} finally {
 			savingDefault = false;
@@ -260,12 +261,12 @@
 </script>
 
 <!-- 狙いを外してもブラウザがファイルを開かないよう、全体でドロップを受け付ける -->
-<div class="fm" role="group" aria-label="フォント" ondragover={onDragOver} ondragleave={onDragLeave} ondrop={onDrop}>
+<div class="fm" role="group" aria-label={t('フォント')} ondragover={onDragOver} ondragleave={onDragLeave} ondrop={onDrop}>
 	<section class="block">
 		<header>
-			<h3>新規プロジェクトの既定フォント</h3>
+			<h3>{t('新規プロジェクトの既定フォント')}</h3>
 			<p class="field-hint">
-				新しく作るプロジェクトの main.typ の先頭に書かれます。テンプレート側でフォントを決める場合は「指定しない」にしてください。
+				{t('新しく作るプロジェクトの main.typ の先頭に書かれます。テンプレート側でフォントを決める場合は「指定しない」にしてください。')}
 			</p>
 		</header>
 		<div class="kinds">
@@ -281,20 +282,20 @@
 							onchange={(e) => onSelectDefault(row.kind, e)}
 							disabled={savingDefault}
 						>
-							<option value="">指定しない</option>
-							<optgroup label="{row.label}向け">
+							<option value="">{t('指定しない')}</option>
+							<optgroup label={t`${row.label}向け`}>
 								{#each opts.primary as f (f.key)}
-									<option value={f.family}>{f.label === f.family ? f.family : `${f.label}（${f.family}）`}</option>
+									<option value={f.family}>{f.label === f.family ? f.family : `${f.label} (${f.family})`}</option>
 								{/each}
 							</optgroup>
 							{#if opts.others.length > 0}
-								<optgroup label="その他">
+								<optgroup label={t('その他')}>
 									{#each opts.others as f (f.key)}
-										<option value={f.family}>{f.label === f.family ? f.family : `${f.label}（${f.family}）`}</option>
+										<option value={f.family}>{f.label === f.family ? f.family : `${f.label} (${f.family})`}</option>
 									{/each}
 								</optgroup>
 							{/if}
-							<option value="__custom__">フォント名を直接入力…</option>
+							<option value="__custom__">{t('フォント名を直接入力…')}</option>
 						</select>
 						{#if selectValue(row.kind) === '__custom__'}
 							<form
@@ -305,8 +306,8 @@
 								}}
 							>
 								{#if customKind === row.kind}
-									<input class="input" bind:value={customFamily} placeholder="例: Noto Serif JP" aria-label="{row.label}のフォント名" />
-									<Button type="submit" size="sm" loading={savingDefault}>保存</Button>
+									<input class="input" bind:value={customFamily} placeholder={t('例: Noto Serif JP')} aria-label={t`${row.label}のフォント名`} />
+									<Button type="submit" size="sm" loading={savingDefault}>{t('保存')}</Button>
 								{:else}
 									<code class="custom-value">{preferences.defaultFonts[row.kind]}</code>
 									<Button
@@ -314,7 +315,7 @@
 										onclick={() => {
 											customKind = row.kind;
 											customFamily = preferences.defaultFonts[row.kind] ?? '';
-										}}>変更</Button
+										}}>{t('変更')}</Button
 									>
 								{/if}
 							</form>
@@ -324,38 +325,38 @@
 			{/each}
 		</div>
 		<div class="preamble">
-			<span class="field-hint">書き込まれる内容</span>
+			<span class="field-hint">{t('書き込まれる内容')}</span>
 			{#if preamble}
 				<pre>{preamble}</pre>
 			{:else}
-				<p class="field-hint">（何も書かれません。main.typ は空になります）</p>
+				<p class="field-hint">{t('（何も書かれません。main.typ は空になります）')}</p>
 			{/if}
 		</div>
 		{#if !session.state.authenticated}
-			<p class="field-hint">未サインインのため、このブラウザにだけ保存されます。</p>
+			<p class="field-hint">{t('未サインインのため、このブラウザにだけ保存されます。')}</p>
 		{/if}
 	</section>
 
 	<section class="block">
 		<header>
-			<h3>使えるフォント</h3>
-			<p class="field-hint">名前をクリックでフォント名をコピー</p>
+			<h3>{t('使えるフォント')}</h3>
+			<p class="field-hint">{t('名前をクリックでフォント名をコピー')}</p>
 		</header>
 		{#if loading}
-			<div class="state"><Spinner /> 読み込み中…</div>
+			<div class="state"><Spinner /> {t('読み込み中…')}</div>
 		{:else}
 			<ul class="list">
 				{#each available as f (f.key)}
 					<li>
-						<button type="button" class="font-name" onclick={() => copy(f.family)} title="フォント名をコピー">
+						<button type="button" class="font-name" onclick={() => copy(f.family)} title={t('フォント名をコピー')}>
 							<span class="label">{f.label}</span>
 							<code>{f.family}</code>
 							{#if f.note}<span class="note">{f.note}</span>{/if}
-							{#if copied === f.family}<Check size={13} aria-label="コピーしました" />{:else}<Copy size={13} aria-hidden={true} />{/if}
+							{#if copied === f.family}<Check size={13} aria-label={t('コピーしました')} />{:else}<Copy size={13} aria-hidden={true} />{/if}
 						</button>
-						<Badge tone={f.kind === '標準' ? 'neutral' : 'accent'}>{f.kind}</Badge>
+						<Badge tone={f.kind === 'builtin' ? 'neutral' : 'accent'}>{f.kind === 'builtin' ? t('標準') : f.kind === 'synced' ? t('同期') : t('このブラウザのみ')}</Badge>
 						{#if f.remove}
-							<IconButton icon={Trash2} label="{f.label} を削除" size="sm" tone="danger" onclick={f.remove} />
+							<IconButton icon={Trash2} label={t`${f.label} を削除`} size="sm" tone="danger" onclick={f.remove} />
 						{:else}
 							<span class="icon-spacer"></span>
 						{/if}
@@ -366,51 +367,51 @@
 		<div class="upload" class:drop={dragOver}>
 			{#if session.state.authenticated}
 				<SegmentedControl
-					label="追加するフォントの保存先"
+					label={t('追加するフォントの保存先')}
 					size="sm"
 					value={target}
 					onChange={(v) => (target = v)}
 					disabled={uploading}
 					options={[
-						{ value: 'local', label: 'このブラウザのみ' },
-						{ value: 'sync', label: '他の端末と同期' }
+						{ value: 'local', label: t('このブラウザのみ') },
+						{ value: 'sync', label: t('他の端末と同期') }
 					]}
 				/>
 			{/if}
 			<input bind:this={fileInput} type="file" accept=".ttf,.otf,.ttc,.otc" multiple hidden onchange={onFileChange} />
 			<Button size="sm" icon={Upload} loading={uploading} onclick={() => fileInput?.click()}>
-				手持ちのフォントを追加（.ttf / .otf / .ttc / .otc）
+				{t('手持ちのフォントを追加（.ttf / .otf / .ttc / .otc）')}
 			</Button>
-			<span class="field-hint">ここにドロップしても追加できます。</span>
+			<span class="field-hint">{t('ここにドロップしても追加できます。')}</span>
 			{#if session.state.authenticated && target === 'sync'}
-				<span class="field-hint">サーバーにも保存され、他の端末でも使えます。</span>
+				<span class="field-hint">{t('サーバーにも保存され、他の端末でも使えます。')}</span>
 			{:else}
-				<span class="field-hint">このブラウザにだけ保存され、サーバーには送信されません。</span>
+				<span class="field-hint">{t('このブラウザにだけ保存され、サーバーには送信されません。')}</span>
 			{/if}
 		</div>
 	</section>
 
 	<details class="licenses">
-		<summary>フォントのライセンスと権利表記</summary>
+		<summary>{t('フォントのライセンスと権利表記')}</summary>
 		<ul>
 			{#each BUILTIN_FONTS as b (b.id)}
 				<li>
-					<strong>{b.label}</strong> — <a href={b.licenseUrl} target="_blank" rel="noopener noreferrer">{b.licenseName}</a>
+					<strong>{t(b.label)}</strong> — <a href={b.licenseUrl} target="_blank" rel="noopener noreferrer">{b.licenseName}</a>
 					<p>{b.copyright}</p>
 				</li>
 			{/each}
 			{#each DISTRIBUTED_FONTS as d (d.id)}
 				<li>
-					<strong>{d.label}</strong> v{d.version} —
+					<strong>{t(d.label)}</strong> v{d.version} —
 					<a href={d.licenseUrl} target="_blank" rel="noopener noreferrer">{d.licenseName}</a>
-					・<a href={d.sourceUrl} target="_blank" rel="noopener noreferrer">配布元</a>
+					・<a href={d.sourceUrl} target="_blank" rel="noopener noreferrer">{t('配布元')}</a>
 					<p>{d.copyright}</p>
 				</li>
 			{/each}
 		</ul>
 		<p class="notices">
-			組み込みのフォント・コンパイラなどの権利表記は
-			<a href="/third-party-notices.txt" target="_blank" rel="noopener noreferrer">third-party-notices.txt</a> にまとめています。
+			{t('組み込みのフォント・コンパイラなどの権利表記は')}
+			<a href="/third-party-notices.txt" target="_blank" rel="noopener noreferrer">third-party-notices.txt</a>{t('にまとめています。')}
 		</p>
 	</details>
 </div>

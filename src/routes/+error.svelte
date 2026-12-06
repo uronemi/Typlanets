@@ -1,11 +1,12 @@
 <script lang="ts">
+	import { t } from '#lib/ui/i18n.svelte.ts';
 	import { page } from '$app/state';
 	import { House } from '@lucide/svelte';
 	import Logo from '#lib/components/Logo.svelte';
 	import Button from '#lib/ui/Button.svelte';
 
 	const title = $derived(
-		page.status === 404 ? 'ページが見つかりません' : page.status >= 500 ? 'エラーが発生しました' : 'アクセスできません'
+		page.status === 404 ? 'ページが見つかりません' : page.status >= 500 ? 'エラーが発生しました' : t('アクセスできません')
 	);
 </script>
 
@@ -19,7 +20,7 @@
 		{#if page.error?.message && page.status !== 404}
 			<p class="detail">{page.error.message}</p>
 		{/if}
-		<Button variant="primary" href="/" icon={House}>ホームに戻る</Button>
+		<Button variant="primary" href="/" icon={House}>{t('ホームに戻る')}</Button>
 	</div>
 </div>
 

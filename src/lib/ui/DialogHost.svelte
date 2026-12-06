@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/ui/i18n.svelte.ts';
 	import { tick } from 'svelte';
 	import Modal from './Modal.svelte';
 	import Button from './Button.svelte';
@@ -44,9 +45,9 @@
 
 {#if req?.kind === 'confirm'}
 	<Modal open title={req.options.title} size="sm" onClose={cancel}>
-		{#if req.options.message}<p class="message">{req.options.message}</p>{/if}
+		{#if req.options.message}<p class="message">{t(req.options.message)}</p>{/if}
 		{#snippet footer()}
-			<Button onclick={cancel}>{req.options.cancelLabel ?? 'キャンセル'}</Button>
+			<Button onclick={cancel}>{req.options.cancelLabel ?? t('キャンセル')}</Button>
 			<Button
 				variant={req.options.danger ? 'danger' : 'primary'}
 				onclick={() => dialogs.settle(true)}
@@ -58,7 +59,7 @@
 	</Modal>
 {:else if req?.kind === 'alert'}
 	<Modal open title={req.options.title} size="sm" onClose={() => dialogs.settle(undefined)}>
-		{#if req.options.message}<p class="message">{req.options.message}</p>{/if}
+		{#if req.options.message}<p class="message">{t(req.options.message)}</p>{/if}
 		{#snippet footer()}
 			<Button variant="primary" onclick={() => dialogs.settle(undefined)} autofocus>
 				{req.options.okLabel ?? 'OK'}
@@ -68,7 +69,7 @@
 {:else if req?.kind === 'prompt'}
 	<Modal open title={req.options.title} size="sm" onClose={cancel}>
 		<form id="prompt-form" class="prompt" onsubmit={submitPrompt} novalidate>
-			{#if req.options.message}<p class="message">{req.options.message}</p>{/if}
+			{#if req.options.message}<p class="message">{t(req.options.message)}</p>{/if}
 			<label class="field">
 				{#if req.options.label}<span class="field-label">{req.options.label}</span>{/if}
 				<input
@@ -85,7 +86,7 @@
 			{/if}
 		</form>
 		{#snippet footer()}
-			<Button onclick={cancel}>キャンセル</Button>
+			<Button onclick={cancel}>{t('キャンセル')}</Button>
 			<Button variant="primary" type="submit" form="prompt-form" disabled={Boolean(validationError)}>
 				{req.options.confirmLabel ?? 'OK'}
 			</Button>

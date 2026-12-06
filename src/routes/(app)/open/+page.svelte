@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/ui/i18n.svelte.ts';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -23,7 +24,7 @@
 
 		if (!repo.trim()) {
 			status = 'error';
-			errorMessage = 'URL に repo が指定されていません（例: /open?repo=owner/repo）。';
+			errorMessage = t('URL に repo が指定されていません（例: /open?repo=owner/repo）。');
 			return;
 		}
 
@@ -48,7 +49,7 @@
 			await goto(`/editor/${projectId}`, { replaceState: true });
 		} catch (err) {
 			status = 'error';
-			errorMessage = err instanceof Error ? err.message : 'リポジトリの読み込みに失敗しました。';
+			errorMessage = err instanceof Error ? err.message : t('リポジトリの読み込みに失敗しました。');
 		}
 	}
 
@@ -58,24 +59,24 @@
 	});
 </script>
 
-<svelte:head><title>リポジトリを開く - Typlanets</title></svelte:head>
+<svelte:head><title>{t('リポジトリを開く - Typlanets')}</title></svelte:head>
 
 <div class="wrap">
 	{#if status === 'loading'}
 		<div class="card" aria-live="polite">
 			<Spinner size={22} />
-			<h1>リポジトリを読み込んでいます</h1>
+			<h1>{t('リポジトリを読み込んでいます')}</h1>
 			<p class="mono repo">{repoLabel}</p>
 		</div>
 	{:else}
 		<div class="card" role="alert">
-			<h1>リポジトリを開けませんでした</h1>
+			<h1>{t('リポジトリを開けませんでした')}</h1>
 			<p class="muted">{errorMessage}</p>
 			<div class="actions">
-				<Button icon={House} href="/">プロジェクト一覧へ</Button>
-				<Button icon={RotateCw} onclick={run}>再試行</Button>
+				<Button icon={House} href="/">{t('プロジェクト一覧へ')}</Button>
+				<Button icon={RotateCw} onclick={run}>{t('再試行')}</Button>
 				{#if session.loaded && !session.state.authenticated}
-					<Button variant="primary" icon={Github} href={session.loginUrl()}>サインインして再試行</Button>
+					<Button variant="primary" icon={Github} href={session.loginUrl()}>{t('サインインして再試行')}</Button>
 				{/if}
 			</div>
 		</div>

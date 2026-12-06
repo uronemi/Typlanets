@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/ui/i18n.svelte.ts';
 	import type { Snippet } from 'svelte';
 	import { X } from '@lucide/svelte';
 	import IconButton from './IconButton.svelte';
@@ -63,7 +64,7 @@
 					{#if description}<p class="desc">{description}</p>{/if}
 				</div>
 				{#if dismissible}
-					<IconButton icon={X} label="閉じる" size="sm" onclick={onClose} />
+					<IconButton icon={X} label={t('閉じる')} size="sm" onclick={onClose} />
 				{/if}
 			</header>
 			{#if children}

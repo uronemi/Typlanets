@@ -1,7 +1,11 @@
+import { t } from '#lib/ui/i18n.svelte.ts';
 import { projectRepo, type EditorMode, type Project, type ProjectFile } from '../storage';
 import type { CompileInput } from '../compiler';
 import {
 	createEmptySlideCard,
+	ensurePreambleCard,
+	getCardName,
+	setCardName,
 	normalizeDeck,
 	parseSlides,
 	serializeSlides,
@@ -422,7 +426,7 @@ export class ProjectSession {
 		const p = this.project;
 		if (!p || from === to || isInside(to, from)) return;
 		if (this.exists(scope, to) || this.folderExists(scope, to)) {
-			throw new Error('同じ名前のファイルまたはフォルダがすでにあります。');
+			throw new Error(t('同じ名前のファイルまたはフォルダがすでにあります。'));
 		}
 		this.commitSource();
 		const now = Date.now();
@@ -448,7 +452,7 @@ export class ProjectSession {
 		const p = this.project;
 		if (!p) return;
 		if (scope === 'files' && isInside(p.entryFile, path)) {
-			throw new Error('コンパイルの起点ファイルが含まれているため、削除できません。');
+			throw new Error(t('コンパイルの起点ファイルが含まれているため、削除できません。'));
 		}
 		this.commitSource();
 		const files = this.list(scope).filter((f) => !isInside(f.path, path));
@@ -553,7 +557,7 @@ export class ProjectSession {
 			this.selectedCardId = '';
 			return;
 		}
-		const parsed = parseSlides(this.source);
+		const parsed = ensurePreambleCard(parseSlides(this.source));
 		this.deck = parsed;
 		if (!parsed.cards.some((c) => c.id === this.selectedCardId)) {
 			const first = parsed.cards.find((c) => c.kind === 'slide') ?? parsed.cards[0];
@@ -568,13 +572,32 @@ export class ProjectSession {
 	}
 
 	private commitDeck(next: ParsedDeck, structural: boolean) {
-		const deck = structural ? normalizeDeck(next) : next;
+		const deck = ensurePreambleCard(structural ? normalizeDeck(next) : next);
 		this.deck = deck;
 		this.setSource(serializeSlides(deck));
 	}
 
 	updateCard(cardId: string, content: string) {
-		const cards = this.deck.cards.map((c) => (c.id === cardId ? { ...c, content } : c));
+		let cards = this.deck.cards.map((c) => (c.id === cardId ? { ...c, content } : c));
+		// 空だった共通設定に書き始めたとき、次のカードと同じ行に連結されないよう区切りを補う
+		const prev = this.deck.cards[0];
+		if (prev?.id === cardId && prev.kind === 'raw' && prev.content === '' && content !== '' && cards[1]) {
+			if (!cards[1].leadingDelimiter.includes('\n')) {
+				cards = cards.map((c, i) => (i === 1 ? { ...c, leadingDelimiter: '\n\n' + c.leadingDelimiter } : c));
+			}
+		}
+		this.commitDeck({ ...this.deck, cards }, false);
+	}
+
+	/** ユーザーが付けたスライド名（なければ null） */
+	cardName(cardId: string): string | null {
+		const c = this.deck.cards.find((x) => x.id === cardId);
+		return c ? getCardName(c, this.deck.dialect) : null;
+	}
+
+	/** スライドに名前を付ける（空文字で解除） */
+	renameCard(cardId: string, name: string) {
+		const cards = this.deck.cards.map((c) => (c.id === cardId ? setCardName(c, this.deck.dialect, name) : c));
 		this.commitDeck({ ...this.deck, cards }, false);
 	}
 
@@ -595,7 +618,10 @@ export class ProjectSession {
 
 	addSlideAfter(index: number): string {
 		const slideCount = this.deck.cards.filter((c) => c.kind === 'slide').length;
-		const card = createEmptySlideCard(this.deck.dialect, slideCount + 1, this.deck.cards.length === 0);
+		const card = createEmptySlideCard(this.deck.dialect, slideCount + 1, this.deck.cards.length === 0, {
+			title: t`スライド ${slideCount + 1}`,
+			body: t('ここに内容を入力')
+		});
 		const cards = [...this.deck.cards];
 		cards.splice(index + 1, 0, card);
 		this.commitDeck({ ...this.deck, cards }, true);

@@ -1,3 +1,4 @@
+import { t } from '#lib/ui/i18n.svelte.ts';
 /**
  * プロジェクトの zip 書き出し・読み込み。
  *
@@ -58,7 +59,7 @@ export function safeFileName(name: string): string {
 		.replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '_')
 		.replace(/^\.+/, '')
 		.trim();
-	return cleaned || '無題のプロジェクト';
+	return cleaned || t('無題のプロジェクト');
 }
 
 // zip の日時は 1980 年以降しか表せない
@@ -153,20 +154,20 @@ export function parseProjectZip(bytes: Uint8Array, fallbackName: string): Import
 				if (isJunk(name)) return false;
 				count += 1;
 				total += file.originalSize;
-				if (count > ZIP_MAX_FILES) throw new ZipLimitError(`ファイル数が上限（${ZIP_MAX_FILES} 個）を超えています。`);
+				if (count > ZIP_MAX_FILES) throw new ZipLimitError(t`ファイル数が上限（${ZIP_MAX_FILES} 個）を超えています。`);
 				if (total > ZIP_MAX_TOTAL_BYTES) {
-					throw new ZipLimitError(`展開後のサイズが上限（${ZIP_MAX_TOTAL_BYTES / 1024 / 1024} MB）を超えています。`);
+					throw new ZipLimitError(t`展開後のサイズが上限（${ZIP_MAX_TOTAL_BYTES / 1024 / 1024} MB）を超えています。`);
 				}
 				return true;
 			}
 		});
 	} catch (err) {
 		if (err instanceof ZipLimitError) throw err;
-		throw new Error('zip ファイルを読み込めませんでした。壊れているか、対応していない形式です。');
+		throw new Error(t('zip ファイルを読み込めませんでした。壊れているか、対応していない形式です。'));
 	}
 
 	const entries = Object.entries(raw).map(([name, data]) => ({ path: name.replace(/\\/g, '/'), data }));
-	if (entries.length === 0) throw new Error('zip の中にファイルがありません。');
+	if (entries.length === 0) throw new Error(t('zip の中にファイルがありません。'));
 
 	// プロジェクトの根（.typlanets.json がある場所）を決める
 	let roots = entries.filter((e) => e.path === MANIFEST_NAME || e.path.endsWith('/' + MANIFEST_NAME)).map((e) => dirOf(e.path));
@@ -228,6 +229,6 @@ export function parseProjectZip(bytes: Uint8Array, fallbackName: string): Import
 			projectFolder: manifest.projectFolder
 		});
 	}
-	if (projects.length === 0) throw new Error('zip の中に取り込めるファイルがありません。');
+	if (projects.length === 0) throw new Error(t('zip の中に取り込めるファイルがありません。'));
 	return projects;
 }

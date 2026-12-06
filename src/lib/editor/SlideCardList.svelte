@@ -1,10 +1,12 @@
 <script lang="ts">
-	import { ArrowDown, ArrowUp, Ellipsis, GripVertical, Plus, Trash2, Settings2 } from '@lucide/svelte';
+	import { ArrowDown, ArrowUp, Ellipsis, GripVertical, Pencil, Plus, Trash2, Settings2 } from '@lucide/svelte';
 	import Editor from '#lib/Editor.svelte';
 	import Button from '#lib/ui/Button.svelte';
 	import Badge from '#lib/ui/Badge.svelte';
 	import Menu, { type MenuItem } from '#lib/ui/Menu.svelte';
 	import { getCardTitle } from '#lib/slideParser.ts';
+	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
+	import { t } from '#lib/ui/i18n.svelte.ts';
 	import type { ProjectSession } from './projectSession.svelte';
 
 	let {
@@ -18,7 +20,6 @@
 
 	const cards = $derived(session.deck.cards);
 	const slideTotal = $derived(cards.filter((c) => c.kind === 'slide').length);
-	const hasPreamble = $derived(cards[0]?.kind === 'raw');
 
 	let dragIndex = $state<number | null>(null);
 	let dropIndex = $state<number | null>(null);
@@ -28,35 +29,63 @@
 		return cards.slice(0, index + 1).filter((c) => c.kind === 'slide').length;
 	}
 
+	/** 名前・見出しがなく既定の「スライド N」になる場合は、表示言語に合わせる */
+	function cardTitle(card: (typeof cards)[number], idx: number): string {
+		const title = getCardTitle(card, slideNumber(idx) - 1, session.deck.dialect);
+		const m = title.match(/^スライド (\d+)$/);
+		return m ? t`スライド ${m[1]}` : title;
+	}
+
 	function minIndex(): number {
-		return hasPreamble ? 1 : 0;
+		// 先頭の共通設定カードは常にあり、動かせない
+		return cards[0]?.kind === 'raw' ? 1 : 0;
 	}
 
 	function menuFor(index: number): MenuItem[] {
 		const card = cards[index];
 		return [
 			{
-				label: '上へ移動',
+				label: t('上へ移動'),
 				icon: ArrowUp,
 				disabled: index <= minIndex(),
 				onSelect: () => session.moveCard(index, index - 1)
 			},
 			{
-				label: '下へ移動',
+				label: t('下へ移動'),
 				icon: ArrowDown,
 				disabled: index >= cards.length - 1 || (card.kind === 'raw' && index === 0),
 				onSelect: () => session.moveCard(index, index + 1)
 			},
-			{ label: 'この下にスライドを追加', icon: Plus, onSelect: () => addAfter(index) },
+			{ label: t('この下にスライドを追加'), icon: Plus, onSelect: () => addAfter(index) },
+			{
+				label: t('スライド名を変更'),
+				icon: Pencil,
+				disabled: card.kind !== 'slide',
+				onSelect: () => renameCard(index)
+			},
 			{ separator: true },
 			{
-				label: '削除',
+				label: t('削除'),
 				icon: Trash2,
 				danger: true,
-				disabled: card.kind === 'slide' && slideTotal <= 1,
+				disabled:
+					(card.kind === 'slide' && slideTotal <= 1) || (index === 0 && card.kind === 'raw' && card.content === ''),
 				onSelect: () => session.deleteCard(index)
 			}
 		];
+	}
+
+	async function renameCard(index: number) {
+		const card = cards[index];
+		if (!card || card.kind !== 'slide') return;
+		const next = await dialogs.prompt({
+			title: t('スライド名を変更'),
+			label: t('スライド名'),
+			message: t('空にすると見出しから自動で付きます。'),
+			defaultValue: session.cardName(card.id) ?? '',
+			confirmLabel: t('変更')
+		});
+		if (next !== null) session.renameCard(card.id, next);
 	}
 
 	async function addAfter(index: number) {
@@ -91,8 +120,8 @@
 
 <div class="cards-pane">
 	<div class="toolbar">
-		<span class="summary">{slideTotal} 枚のスライド</span>
-		<Button size="sm" icon={Plus} onclick={() => addAfter(cards.length - 1)}>スライドを追加</Button>
+		<span class="summary">{t('{n} 枚のスライド', { n: slideTotal })}</span>
+		<Button size="sm" icon={Plus} onclick={() => addAfter(cards.length - 1)}>{t('スライドを追加')}</Button>
 	</div>
 
 	<div class="list" bind:this={listEl} role="list">
@@ -117,7 +146,7 @@
 							draggable="true"
 							role="button"
 							tabindex="-1"
-							aria-label="ドラッグして並べ替え"
+							aria-label={t('ドラッグして並べ替え')}
 							ondragstart={(e) => onDragStart(e, idx)}
 							ondragend={() => {
 								dragIndex = null;
@@ -134,16 +163,17 @@
 						type="button"
 						class="title"
 						onclick={() => (session.selectedCardId = card.id)}
-						title="このスライドをプレビューに表示"
+						title={t('このスライドをプレビューに表示')}
+						ondblclick={() => !isRaw && renameCard(idx)}
 					>
-						{isRaw ? (idx === 0 ? '共通設定' : 'コード') : getCardTitle(card, slideNumber(idx) - 1)}
+						{isRaw ? (idx === 0 ? t('共通設定') : t('コード')) : cardTitle(card, idx)}
 					</button>
 					{#if !isRaw && (pageSpans[slideNumber(idx) - 1] ?? 1) > 1}
-						<Badge tone="warning" title="内容が 1 枚に収まらず、続きのページが自動で追加されています">
-							{pageSpans[slideNumber(idx) - 1]} ページ
+						<Badge tone="warning" title={t('内容が 1 枚に収まらず、続きのページが自動で追加されています')}>
+							{t('{n} ページ', { n: pageSpans[slideNumber(idx) - 1] })}
 						</Badge>
 					{/if}
-					<Menu items={menuFor(idx)} label="スライド {isRaw ? '' : slideNumber(idx)} の操作">
+					<Menu items={menuFor(idx)} label={t('スライド {n} の操作', { n: isRaw ? '' : slideNumber(idx) })}>
 						{#snippet trigger(props)}
 							<button type="button" class="card-menu" {...props}>
 								<Ellipsis size={15} aria-hidden={true} />
@@ -154,7 +184,7 @@
 				<div class="card-editor">
 					<Editor
 						compact
-						label={isRaw ? '共通設定のコード' : `スライド ${slideNumber(idx)} のコード`}
+						label={isRaw ? t('共通設定のコード') : t('スライド {n} のコード', { n: slideNumber(idx) })}
 						value={card.content}
 						completion={() => session.completionData(session.entryFile)}
 						onchange={(v) => session.updateCard(card.id, v)}

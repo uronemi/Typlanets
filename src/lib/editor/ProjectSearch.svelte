@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/ui/i18n.svelte.ts';
 	import { CaseSensitive, ChevronRight, FileText, Regex, Replace, ReplaceAll, WholeWord } from '@lucide/svelte';
 	import IconButton from '#lib/ui/IconButton.svelte';
 	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
@@ -54,17 +55,17 @@
 		}
 		if (count === 0) return;
 		const ok = await dialogs.confirm({
-			title: `${count} 件を置換しますか？`,
-			message: `${edits.length} 個のファイルで「${query}」を「${replacement}」に置き換えます。`,
-			confirmLabel: '置換'
+			title: t`${count} 件を置換しますか？`,
+			message: t`${edits.length} 個のファイルで「${query}」を「${replacement}」に置き換えます。`,
+			confirmLabel: t('置換')
 		});
 		if (!ok) return;
 		replacing = true;
 		try {
 			await session.replaceInFiles(edits);
-			toast.success(`${count} 件を置換しました。`);
+			toast.success(t`${count} 件を置換しました。`);
 		} catch (err) {
-			toast.error(err instanceof Error ? err.message : '置換に失敗しました。');
+			toast.error(err instanceof Error ? err.message : t('置換に失敗しました。'));
 		} finally {
 			replacing = false;
 		}
@@ -85,7 +86,7 @@
 		<div class="row">
 			<IconButton
 				icon={ChevronRight}
-				label={showReplace ? '置換を閉じる' : '置換を開く'}
+				label={showReplace ? t('置換を閉じる') : t('置換を開く')}
 				size="sm"
 				class="expand {showReplace ? 'open' : ''}"
 				onclick={() => (showReplace = !showReplace)}
@@ -95,19 +96,19 @@
 					bind:this={input}
 					bind:value={query}
 					class="field-input"
-					placeholder="検索"
-					aria-label="プロジェクト内を検索"
+					placeholder={t('検索')}
+					aria-label={t('プロジェクト内を検索')}
 					spellcheck="false"
 					onkeydown={onKeydown}
 				/>
 				<div class="toggles">
-					<button type="button" class="opt" class:on={opts.caseSensitive} aria-pressed={opts.caseSensitive} title="大文字と小文字を区別" onclick={() => toggle('caseSensitive')}>
+					<button type="button" class="opt" class:on={opts.caseSensitive} aria-pressed={opts.caseSensitive} title={t('大文字と小文字を区別')} onclick={() => toggle('caseSensitive')}>
 						<CaseSensitive size={14} aria-hidden={true} />
 					</button>
-					<button type="button" class="opt" class:on={opts.wholeWord} aria-pressed={opts.wholeWord} title="単語単位で検索" onclick={() => toggle('wholeWord')}>
+					<button type="button" class="opt" class:on={opts.wholeWord} aria-pressed={opts.wholeWord} title={t('単語単位で検索')} onclick={() => toggle('wholeWord')}>
 						<WholeWord size={14} aria-hidden={true} />
 					</button>
-					<button type="button" class="opt" class:on={opts.regex} aria-pressed={opts.regex} title="正規表現を使う" onclick={() => toggle('regex')}>
+					<button type="button" class="opt" class:on={opts.regex} aria-pressed={opts.regex} title={t('正規表現を使う')} onclick={() => toggle('regex')}>
 						<Regex size={14} aria-hidden={true} />
 					</button>
 				</div>
@@ -117,11 +118,11 @@
 			<div class="row">
 				<span class="spacer"></span>
 				<div class="box">
-					<input bind:value={replacement} class="field-input" placeholder="置換後" aria-label="置換後の文字列" spellcheck="false" />
+					<input bind:value={replacement} class="field-input" placeholder={t('置換後')} aria-label={t('置換後の文字列')} spellcheck="false" />
 				</div>
 				<IconButton
 					icon={ReplaceAll}
-					label="すべて置換"
+					label={t('すべて置換')}
 					size="sm"
 					disabled={!result || result.total === 0 || replacing}
 					onclick={() => replaceIn(result?.files ?? [])}
@@ -133,9 +134,9 @@
 		{:else if result}
 			<p class="note">
 				{#if result.total === 0}
-					見つかりませんでした
+					{t('見つかりませんでした')}
 				{:else}
-					{result.files.length} ファイルで {result.total}{result.truncated ? '+' : ''} 件
+					{t`${result.files.length} ファイルで ${result.total}${result.truncated ? '+' : ''} 件`}
 				{/if}
 			</p>
 		{/if}
@@ -151,11 +152,11 @@
 							<span class="chev" class:open={!collapsed[key]}><ChevronRight size={12} aria-hidden={true} /></span>
 							<FileText size={13} aria-hidden={true} />
 							<span class="path" title={f.path}>{f.path}</span>
-							{#if f.scope === 'preload'}<span class="scope">プリロード</span>{/if}
+							{#if f.scope === 'preload'}<span class="scope">{t('プリロード')}</span>{/if}
 							<span class="count">{f.matches.length}</span>
 						</button>
 						{#if showReplace}
-							<IconButton icon={Replace} label="このファイルで置換" size="sm" class="file-replace" disabled={replacing} onclick={() => replaceIn([f])} />
+							<IconButton icon={Replace} label={t('このファイルで置換')} size="sm" class="file-replace" disabled={replacing} onclick={() => replaceIn([f])} />
 						{/if}
 					</div>
 					{#if !collapsed[key]}

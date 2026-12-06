@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/ui/i18n.svelte.ts';
 	/**
 	 * スライドの全画面プレゼン表示（エディタのプレビューと共有ビューアで共用）。
 	 * 表示中だけマウントする。Fullscreen API が使えない環境（iOS Safari など）では画面全体を覆う表示になる。
@@ -17,7 +18,7 @@
 		onExit,
 		page,
 		preload,
-		label = 'スライドショー'
+		label = t('スライドショー')
 	}: {
 		count: number;
 		index: number;
@@ -155,16 +156,16 @@
 		</div>
 	</div>
 
-	<div class="controls" role="toolbar" aria-label="スライドの操作">
-		<button type="button" class="ctl" aria-label="前のスライド" disabled={safeIndex <= 0} onclick={() => go(safeIndex - 1)}>
+	<div class="controls" role="toolbar" aria-label={t('スライドの操作')}>
+		<button type="button" class="ctl" aria-label={t('前のスライド')} disabled={safeIndex <= 0} onclick={() => go(safeIndex - 1)}>
 			<ChevronLeft size={18} aria-hidden={true} />
 		</button>
 		<span class="counter" aria-live="polite">{count > 0 ? safeIndex + 1 : 0} / {count}</span>
-		<button type="button" class="ctl" aria-label="次のスライド" disabled={safeIndex >= count - 1} onclick={() => go(safeIndex + 1)}>
+		<button type="button" class="ctl" aria-label={t('次のスライド')} disabled={safeIndex >= count - 1} onclick={() => go(safeIndex + 1)}>
 			<ChevronRight size={18} aria-hidden={true} />
 		</button>
 		<span class="sep" aria-hidden="true"></span>
-		<button type="button" class="ctl" aria-label="プレゼンを終了 (Esc)" title="プレゼンを終了 (Esc)" onclick={exit}>
+		<button type="button" class="ctl" aria-label={t('プレゼンを終了 (Esc)')} title={t('プレゼンを終了 (Esc)')} onclick={exit}>
 			<X size={18} aria-hidden={true} />
 		</button>
 	</div>

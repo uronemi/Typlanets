@@ -1,3 +1,4 @@
+import { t } from '#lib/ui/i18n.svelte.ts';
 import { openCachedDb } from './idb';
 import { notifyDeleted, notifyLocalChange, notifySaved } from '../sync/changes';
 import { projectKey } from '../sync/keys';
@@ -122,7 +123,7 @@ export const indexedDbRepo = {
 
     const project: Project = {
       id: crypto.randomUUID(),
-      name: name.trim() || '無題のプロジェクト',
+      name: name.trim() || t('無題のプロジェクト'),
       entryFile: entry,
       files,
       mode: options?.mode ?? 'pdf',

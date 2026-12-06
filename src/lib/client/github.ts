@@ -1,3 +1,4 @@
+import { t } from '#lib/ui/i18n.svelte.ts';
 import type { Project, ProjectFile } from '../storage';
 
 export type AutoPushMode = 'inherit' | 'enabled' | 'disabled';
@@ -188,7 +189,7 @@ export async function pushProject(
 				conflict: {
 					reason: body.reason ?? 'remote_ahead',
 					message:
-						body.message ?? 'リモートリポジトリに競合する変更があります。上書きして Push するか選択してください。',
+						body.message ?? t('リモートリポジトリに競合する変更があります。上書きして Push するか選択してください。'),
 					remoteHeadSha: body.remoteHeadSha ?? '',
 					lastCommitSha: body.lastCommitSha ?? null,
 					conflictingFiles: body.conflictingFiles ?? []
@@ -199,7 +200,7 @@ export async function pushProject(
 		if (!res.ok) {
 			return {
 				kind: 'error',
-				message: body.error || body.message || `Push に失敗しました (HTTP ${res.status})`,
+				message: body.error || body.message || t`Push に失敗しました (HTTP ${res.status})`,
 				busy: Boolean(body.syncing)
 			};
 		}
@@ -211,6 +212,6 @@ export async function pushProject(
 			commitUrl: body.commitUrl ?? null
 		};
 	} catch (err) {
-		return { kind: 'error', message: `通信エラーが発生しました: ${String(err)}`, busy: false };
+		return { kind: 'error', message: t`通信エラーが発生しました: ${String(err)}`, busy: false };
 	}
 }

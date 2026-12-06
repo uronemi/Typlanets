@@ -2,15 +2,12 @@
 	import { goto } from '$app/navigation';
 	import {
 		LogOut,
-		Settings,
-		Moon,
-		Sun,
-		Monitor
+		Settings
 	} from '@lucide/svelte';
 	import Github from '#lib/ui/GitHubIcon.svelte';
 	import Menu, { type MenuItem } from '#lib/ui/Menu.svelte';
 	import { session } from '#lib/client/session.svelte.ts';
-	import { theme } from '#lib/ui/theme.svelte.ts';
+	import { t } from '#lib/ui/i18n.svelte.ts';
 	import { toast } from '#lib/ui/toast.svelte.ts';
 
 	let { onSky = true }: { onSky?: boolean } = $props();
@@ -18,38 +15,18 @@
 	const user = $derived(session.user);
 
 	const items = $derived<MenuItem[]>([
-		{ heading: user ? `@${user.name}` : 'ゲスト' },
-		{ label: '設定', icon: Settings, onSelect: () => goto('/settings') },
-		{ separator: true },
-		{ heading: 'テーマ' },
-		{
-			label: 'システムに合わせる',
-			icon: Monitor,
-			hint: theme.preference === 'system' ? '選択中' : undefined,
-			onSelect: () => theme.set('system')
-		},
-		{
-			label: 'ライト',
-			icon: Sun,
-			hint: theme.preference === 'light' ? '選択中' : undefined,
-			onSelect: () => theme.set('light')
-		},
-		{
-			label: 'ダーク',
-			icon: Moon,
-			hint: theme.preference === 'dark' ? '選択中' : undefined,
-			onSelect: () => theme.set('dark')
-		},
+		{ heading: user ? `@${user.name}` : t('ゲスト') },
+		{ label: t('設定'), icon: Settings, onSelect: () => goto('/settings') },
 		{ separator: true },
 		{
-			label: 'ログアウト',
+			label: t('ログアウト'),
 			icon: LogOut,
 			onSelect: async () => {
 				try {
 					await session.logout();
-					toast.info('ログアウトしました。');
+					toast.info(t('ログアウトしました。'));
 				} catch {
-					toast.error('ログアウトに失敗しました。');
+					toast.error(t('ログアウトに失敗しました。'));
 				}
 			}
 		}
@@ -59,7 +36,7 @@
 {#if !session.loaded}
 	<span class="placeholder" aria-hidden="true"></span>
 {:else if user}
-	<Menu {items} label="アカウントメニュー">
+	<Menu {items} label={t('アカウントメニュー')}>
 		{#snippet trigger(props)}
 			<button type="button" class="avatar-btn" class:on-sky={onSky} {...props}>
 				{#if user.avatarUrl}
@@ -73,7 +50,7 @@
 {:else}
 	<a class="signin" class:on-sky={onSky} href={session.loginUrl()} data-sveltekit-reload>
 		<Github size={15} aria-hidden={true} />
-		<span>サインイン</span>
+		<span>{t('サインイン')}</span>
 	</a>
 {/if}
 

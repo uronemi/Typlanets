@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t as trans } from '#lib/ui/i18n.svelte.ts';
   import { EditorView, basicSetup } from 'codemirror';
   import { EditorState, type Extension } from '@codemirror/state';
   import { keymap } from '@codemirror/view';
@@ -15,7 +16,7 @@
     value = $bindable(''),
     diagnostics = [],
     compact = false,
-    label = 'Typst ソースコード',
+    label = trans('Typst ソースコード'),
     completion,
     onchange
   }: {

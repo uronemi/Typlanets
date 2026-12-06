@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/ui/i18n.svelte.ts';
 	import { downloadBlob } from '#lib/client/download.ts';
 	import {
 		ChevronRight,
@@ -111,9 +112,9 @@
 	function validatePath(scope: FileScope, current?: string) {
 		return (raw: string) => {
 			const path = normalizeProjectPath(raw);
-			if (!path) return '使用できない文字（.. や : など）が含まれているか、空です。';
+			if (!path) return t('使用できない文字（.. や : など）が含まれているか、空です。');
 			if (path !== current && (session.exists(scope, path) || session.folderExists(scope, path))) {
-				return '同じ名前のファイルまたはフォルダがすでにあります。';
+				return t('同じ名前のファイルまたはフォルダがすでにあります。');
 			}
 			return null;
 		};
@@ -129,14 +130,14 @@
 	}
 
 	async function newFolder(scope: FileScope, dir = '') {
-		const suggested = `${dir ? `${dir}/` : ''}新しいフォルダ`;
+		const suggested = `${dir ? `${dir}/` : ''}${t('新しいフォルダ')}`;
 		const raw = await dialogs.prompt({
-			title: '新しいフォルダ',
-			message: '「/」で入れ子のフォルダも作れます。',
-			label: 'フォルダ名',
+			title: t('新しいフォルダ'),
+			message: t('「/」で入れ子のフォルダも作れます。'),
+			label: t('フォルダ名'),
 			defaultValue: suggested,
 			selectRange: [dir ? dir.length + 1 : 0, suggested.length],
-			confirmLabel: '作成',
+			confirmLabel: t('作成'),
 			validate: validatePath(scope)
 		});
 		if (raw === null) return;
@@ -148,14 +149,14 @@
 	async function renameFolder(scope: FileScope, path: string) {
 		const name = basename(path);
 		const raw = await dialogs.prompt({
-			title: 'フォルダの名前を変更',
-			label: 'フォルダ名（場所も変更できます）',
+			title: t('フォルダの名前を変更'),
+			label: t('フォルダ名（場所も変更できます）'),
 			defaultValue: path,
 			selectRange: [path.length - name.length, path.length],
-			confirmLabel: '変更',
+			confirmLabel: t('変更'),
 			validate: (value) => {
 				const next = normalizeProjectPath(value);
-				if (next && next !== path && (next + '/').startsWith(path + '/')) return 'フォルダを自分自身の中には移動できません。';
+				if (next && next !== path && (next + '/').startsWith(path + '/')) return t('フォルダを自分自身の中には移動できません。');
 				return validatePath(scope, path)(value);
 			}
 		});
@@ -166,26 +167,26 @@
 			await session.renameFolder(scope, path, next);
 			expand(scope, next);
 			if (scope === 'files' && session.list('files').some((f) => f.path.startsWith(`${next}/`) && f.path.endsWith('.typ'))) {
-				toast.info('#import / #include のパスは自動で書き換わりません。');
+				toast.info(t('#import / #include のパスは自動で書き換わりません。'));
 			}
 		} catch (err) {
-			toast.error(err instanceof Error ? err.message : '名前を変更できませんでした。');
+			toast.error(err instanceof Error ? err.message : t('名前を変更できませんでした。'));
 		}
 	}
 
 	async function removeFolder(scope: FileScope, path: string) {
 		const count = session.list(scope).filter((f) => f.path.startsWith(`${path}/`)).length;
 		const ok = await dialogs.confirm({
-			title: `フォルダ「${basename(path)}」を削除しますか？`,
-			message: count > 0 ? `中の ${count} 個のファイルもすべて削除されます。` : '空のフォルダです。',
-			confirmLabel: '削除',
+			title: t`フォルダ「${basename(path)}」を削除しますか？`,
+			message: count > 0 ? t`中の ${count} 個のファイルもすべて削除されます。` : t('空のフォルダです。'),
+			confirmLabel: t('削除'),
 			danger: true
 		});
 		if (!ok) return;
 		try {
 			await session.deleteFolder(scope, path);
 		} catch (err) {
-			toast.error(err instanceof Error ? err.message : '削除できませんでした。');
+			toast.error(err instanceof Error ? err.message : t('削除できませんでした。'));
 		}
 	}
 
@@ -193,12 +194,12 @@
 		const suggested = `${dir ? `${dir}/` : ''}${scope === 'preload' ? 'local.typ' : 'untitled.typ'}`;
 		const stemEnd = suggested.lastIndexOf('.');
 		const raw = await dialogs.prompt({
-			title: scope === 'preload' ? '新しいプリロードファイル' : '新しいファイル',
-			message: '「/」でフォルダを指定できます。',
-			label: 'ファイル名',
+			title: scope === 'preload' ? '新しいプリロードファイル' : t('新しいファイル'),
+			message: t('「/」でフォルダを指定できます。'),
+			label: t('ファイル名'),
 			defaultValue: suggested,
 			selectRange: [dir ? dir.length + 1 : 0, stemEnd > 0 ? stemEnd : suggested.length],
-			confirmLabel: '作成',
+			confirmLabel: t('作成'),
 			validate: validatePath(scope)
 		});
 		if (raw === null) return;
@@ -218,7 +219,7 @@
 			const rel = (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name;
 			const path = normalizeProjectPath(`${dir ? `${dir}/` : ''}${rel}`);
 			if (!path) {
-				toast.error(`「${f.name}」は使用できない名前のため追加できませんでした。`);
+				toast.error(t`「${f.name}」は使用できない名前のため追加できませんでした。`);
 				continue;
 			}
 			files.push(await browserFileToProjectFile(f, path));
@@ -227,22 +228,22 @@
 		const entry = session.entryFile;
 		const blocked = files.filter((f) => scope === 'files' && f.path === entry && f.kind !== 'text');
 		if (blocked.length > 0) {
-			toast.error(`エントリファイル「${entry}」をテキスト以外で置き換えることはできません。`);
+			toast.error(t`エントリファイル「${entry}」をテキスト以外で置き換えることはできません。`);
 		}
 		const accepted = files.filter((f) => !blocked.includes(f));
 		const overwrites = accepted.filter((f) => session.exists(scope, f.path));
 		if (overwrites.length > 0) {
 			const ok = await dialogs.confirm({
-				title: '同じ名前のファイルを上書きしますか？',
+				title: t('同じ名前のファイルを上書きしますか？'),
 				message: overwrites.map((f) => f.path).join('\n'),
-				confirmLabel: '上書き',
+				confirmLabel: t('上書き'),
 				danger: true
 			});
 			if (!ok) return;
 		}
 		if (accepted.length === 0) return;
 		await session.addFiles(scope, accepted);
-		toast.success(`${accepted.length} 件のファイルを追加しました。`);
+		toast.success(t`${accepted.length} 件のファイルを追加しました。`);
 	}
 
 	async function onUploadChange(e: Event) {
@@ -264,11 +265,11 @@
 		const dot = name.lastIndexOf('.');
 		const offset = ref.path.length - name.length;
 		const raw = await dialogs.prompt({
-			title: '名前を変更',
-			label: 'ファイル名（フォルダも変更できます）',
+			title: t('名前を変更'),
+			label: t('ファイル名（フォルダも変更できます）'),
 			defaultValue: ref.path,
 			selectRange: [offset, offset + (dot > 0 ? dot : name.length)],
-			confirmLabel: '変更',
+			confirmLabel: t('変更'),
 			validate: validatePath(ref.scope, ref.path)
 		});
 		if (raw === null) return;
@@ -276,15 +277,15 @@
 		if (next === ref.path) return;
 		await session.renameFile(ref, next);
 		if (ref.scope === 'files' && ref.path.endsWith('.typ')) {
-			toast.info('#import / #include のパスは自動で書き換わりません。');
+			toast.info(t('#import / #include のパスは自動で書き換わりません。'));
 		}
 	}
 
 	async function remove(ref: FileRef) {
 		const ok = await dialogs.confirm({
-			title: `「${basename(ref.path)}」を削除しますか？`,
+			title: t`「${basename(ref.path)}」を削除しますか？`,
 			message: ref.path,
-			confirmLabel: '削除',
+			confirmLabel: t('削除'),
 			danger: true
 		});
 		if (!ok) return;
@@ -305,14 +306,14 @@
 	function fileMenu(scope: FileScope, file: ProjectFile): MenuItem[] {
 		const ref = { scope, path: file.path };
 		const isEntry = scope === 'files' && file.path === session.entryFile;
-		const items: MenuItem[] = [{ label: '名前を変更', icon: Pencil, onSelect: () => rename(ref) }];
+		const items: MenuItem[] = [{ label: t('名前を変更'), icon: Pencil, onSelect: () => rename(ref) }];
 		if (scope === 'files' && file.kind === 'text' && file.path.endsWith('.typ') && !isEntry) {
-			items.push({ label: 'コンパイルの起点にする', icon: Play, onSelect: () => session.setEntry(file.path) });
+			items.push({ label: t('コンパイルの起点にする'), icon: Play, onSelect: () => session.setEntry(file.path) });
 		}
-		items.push({ label: 'ダウンロード', icon: Download, onSelect: () => download(ref) });
+		items.push({ label: t('ダウンロード'), icon: Download, onSelect: () => download(ref) });
 		items.push({ separator: true });
 		items.push({
-			label: '削除',
+			label: t('削除'),
 			icon: Trash2,
 			danger: true,
 			disabled: isEntry,
@@ -325,13 +326,13 @@
 	function folderMenu(scope: FileScope, path: string): MenuItem[] {
 		const hasEntry = scope === 'files' && session.entryFile.startsWith(`${path}/`);
 		return [
-			{ label: 'このフォルダにファイルを作成', icon: FilePlus, onSelect: () => newFile(scope, path) },
-			{ label: 'このフォルダにフォルダを作成', icon: FolderPlus, onSelect: () => newFolder(scope, path) },
-			{ label: 'このフォルダにアップロード', icon: Upload, onSelect: () => pickUpload(scope, path) },
+			{ label: t('このフォルダにファイルを作成'), icon: FilePlus, onSelect: () => newFile(scope, path) },
+			{ label: t('このフォルダにフォルダを作成'), icon: FolderPlus, onSelect: () => newFolder(scope, path) },
+			{ label: t('このフォルダにアップロード'), icon: Upload, onSelect: () => pickUpload(scope, path) },
 			{ separator: true },
-			{ label: '名前を変更', icon: Pencil, onSelect: () => renameFolder(scope, path) },
+			{ label: t('名前を変更'), icon: Pencil, onSelect: () => renameFolder(scope, path) },
 			{
-				label: '削除',
+				label: t('削除'),
 				icon: Trash2,
 				danger: true,
 				disabled: hasEntry,
@@ -367,12 +368,12 @@
 							<Icon size={14} aria-hidden={true} />
 							<span class="name">{node.name}</span>
 							{#if isEntry}
-								<span class="entry" title="コンパイルの起点（エントリファイル）">
-									<Play size={10} aria-label="起点" />
+								<span class="entry" title={t('コンパイルの起点（エントリファイル）')}>
+									<Play size={10} aria-label={t('起点')} />
 								</span>
 							{/if}
 						</button>
-						<Menu items={fileMenu(scope, file)} label="{node.name} の操作">
+						<Menu items={fileMenu(scope, file)} label={t`${node.name} の操作`}>
 							{#snippet trigger(props)}
 								<button type="button" class="row-action" {...props}>
 									<Ellipsis size={14} aria-hidden={true} />
@@ -390,7 +391,7 @@
 							{#if open}<FolderOpen size={14} aria-hidden={true} />{:else}<Folder size={14} aria-hidden={true} />{/if}
 							<span class="name">{node.name}</span>
 						</button>
-						<Menu items={folderMenu(scope, node.path)} label="{node.name} フォルダの操作">
+						<Menu items={folderMenu(scope, node.path)} label={t`${node.name} フォルダの操作`}>
 							{#snippet trigger(props)}
 								<button type="button" class="row-action" {...props}>
 									<Ellipsis size={14} aria-hidden={true} />
@@ -411,7 +412,7 @@
 	<section
 		class="section grow"
 		class:drop={dragOver === 'files'}
-		aria-label="ファイル"
+		aria-label={t('ファイル')}
 		ondragover={(e) => {
 			if (!e.dataTransfer?.types.includes('Files')) return;
 			e.preventDefault();
@@ -423,23 +424,23 @@
 		ondrop={(e) => onDrop(e, 'files')}
 	>
 		<header class="section-head">
-			<span class="section-title">ファイル</span>
+			<span class="section-title">{t('ファイル')}</span>
 			<div class="section-actions">
-				<IconButton icon={FilePlus} label="新しいファイル" size="sm" onclick={() => newFile('files')} />
-				<IconButton icon={FolderPlus} label="新しいフォルダ" size="sm" onclick={() => newFolder('files')} />
-				<IconButton icon={Upload} label="ファイルをアップロード（ドラッグ＆ドロップも可）" size="sm" onclick={() => pickUpload('files')} />
+				<IconButton icon={FilePlus} label={t('新しいファイル')} size="sm" onclick={() => newFile('files')} />
+				<IconButton icon={FolderPlus} label={t('新しいフォルダ')} size="sm" onclick={() => newFolder('files')} />
+				<IconButton icon={Upload} label={t('ファイルをアップロード（ドラッグ＆ドロップも可）')} size="sm" onclick={() => pickUpload('files')} />
 			</div>
 		</header>
 		<div class="scroll">
 			{@render tree(fileTree, 'files', 0)}
-			<p class="drop-hint">画像などはここにドロップして追加できます</p>
+			<p class="drop-hint">{t('画像などはここにドロップして追加できます')}</p>
 		</div>
 	</section>
 
 	<section
 		class="section preload"
 		class:drop={dragOver === 'preload'}
-		aria-label="プリロード"
+		aria-label={t('プリロード')}
 		ondragover={(e) => {
 			if (!e.dataTransfer?.types.includes('Files')) return;
 			e.preventDefault();
@@ -457,23 +458,23 @@
 				class="section-toggle"
 				aria-expanded={preloadOpen}
 				onclick={() => (preloadOpen = !preloadOpen)}
-				title="コンパイル時だけ読み込まれ、GitHub には Push されないファイル"
+				title={t('コンパイル時だけ読み込まれ、GitHub には Push されないファイル')}
 			>
 				<span class="chev" class:open={preloadOpen}><ChevronRight size={12} aria-hidden={true} /></span>
 				<Pin size={12} aria-hidden={true} />
-				<span class="section-title">プリロード</span>
+				<span class="section-title">{t('プリロード')}</span>
 				{#if preloadCount > 0}<span class="count">{preloadCount}</span>{/if}
 			</button>
 			<div class="section-actions">
-				<IconButton icon={FilePlus} label="新しいプリロードファイル" size="sm" onclick={() => newFile('preload')} />
-				<IconButton icon={FolderPlus} label="新しいプリロードフォルダ" size="sm" onclick={() => newFolder('preload')} />
-				<IconButton icon={Upload} label="プリロードファイルをアップロード" size="sm" onclick={() => pickUpload('preload')} />
+				<IconButton icon={FilePlus} label={t('新しいプリロードファイル')} size="sm" onclick={() => newFile('preload')} />
+				<IconButton icon={FolderPlus} label={t('新しいプリロードフォルダ')} size="sm" onclick={() => newFolder('preload')} />
+				<IconButton icon={Upload} label={t('プリロードファイルをアップロード')} size="sm" onclick={() => pickUpload('preload')} />
 			</div>
 		</header>
 		{#if preloadOpen}
 			<div class="scroll small">
 				{#if preloadTree.length === 0}
-					<p class="empty">テンプレートや設定を置けます（Push されません）</p>
+					<p class="empty">{t('テンプレートや設定を置けます（Push されません）')}</p>
 				{:else}
 					{@render tree(preloadTree, 'preload', 0)}
 				{/if}

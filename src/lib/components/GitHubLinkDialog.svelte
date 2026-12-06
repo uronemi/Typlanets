@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/ui/i18n.svelte.ts';
 	import { Lock, Globe, RefreshCw, Search, Unlink } from '@lucide/svelte';
 	import Modal from '#lib/ui/Modal.svelte';
 	import Button from '#lib/ui/Button.svelte';
@@ -120,7 +121,7 @@
 				branch = repos[0].defaultBranch;
 			}
 		} catch (err) {
-			reposError = err instanceof Error ? err.message : 'リポジトリ一覧の取得に失敗しました。';
+			reposError = err instanceof Error ? err.message : t('リポジトリ一覧の取得に失敗しました。');
 		} finally {
 			reposLoading = false;
 		}
@@ -158,7 +159,7 @@
 			if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
 			checkResult = data;
 		} catch (err) {
-			errorMessage = err instanceof Error ? err.message : '配置先の確認に失敗しました。';
+			errorMessage = err instanceof Error ? err.message : t('配置先の確認に失敗しました。');
 		} finally {
 			checking = false;
 		}
@@ -177,7 +178,7 @@
 			body: JSON.stringify({ resourceId: projectId, resourceType: 'project', ...params })
 		});
 		const data = (await res.json()) as { link?: GitHubLinkInfo; error?: string };
-		if (!res.ok || !data.link) throw new Error(data.error || `紐づけの保存に失敗しました (HTTP ${res.status})`);
+		if (!res.ok || !data.link) throw new Error(data.error || t`紐づけの保存に失敗しました (HTTP ${res.status})`);
 
 		let saved = data.link;
 		if (saved.autoPushMode !== autoPushMode) {
@@ -188,7 +189,7 @@
 			});
 			const patchData = (await patchRes.json()) as { link?: GitHubLinkInfo; error?: string };
 			if (!patchRes.ok || !patchData.link) {
-				throw new Error(patchData.error || `自動 Push 設定の保存に失敗しました (HTTP ${patchRes.status})`);
+				throw new Error(patchData.error || t`自動 Push 設定の保存に失敗しました (HTTP ${patchRes.status})`);
 			}
 			saved = patchData.link;
 		}
@@ -200,7 +201,7 @@
 		errorMessage = null;
 		try {
 			if (tab === 'existing') {
-				if (!selectedRepo) throw new Error('リポジトリを選択してください。');
+				if (!selectedRepo) throw new Error(t('リポジトリを選択してください。'));
 				const saved = await saveLink({
 					githubRepoId: selectedRepo.id,
 					owner: selectedRepo.owner,
@@ -208,10 +209,10 @@
 					branch: branch.trim() || selectedRepo.defaultBranch,
 					targetPath
 				});
-				onSaved(saved, `${saved.owner}/${saved.repoName} に紐づけました。`);
+				onSaved(saved, t`${saved.owner}/${saved.repoName} に紐づけました。`);
 			} else {
 				const name = newRepoName.trim();
-				if (!name) throw new Error('リポジトリ名を入力してください。');
+				if (!name) throw new Error(t('リポジトリ名を入力してください。'));
 				const createRes = await fetch('/api/github/repos', {
 					method: 'POST',
 					headers: { 'Content-Type': 'application/json' },
@@ -219,7 +220,7 @@
 				});
 				const createData = (await createRes.json()) as { repo?: GitHubRepoItem; error?: string };
 				if (!createRes.ok || !createData.repo) {
-					throw new Error(createData.error || `リポジトリの作成に失敗しました (HTTP ${createRes.status})`);
+					throw new Error(createData.error || t`リポジトリの作成に失敗しました (HTTP ${createRes.status})`);
 				}
 				const created = createData.repo;
 				const saved = await saveLink({
@@ -229,10 +230,10 @@
 					branch: created.defaultBranch,
 					targetPath: newTargetPath
 				});
-				onSaved(saved, `${created.fullName} を作成して紐づけました。`);
+				onSaved(saved, t`${created.fullName} を作成して紐づけました。`);
 			}
 		} catch (err) {
-			errorMessage = err instanceof Error ? err.message : '保存に失敗しました。';
+			errorMessage = err instanceof Error ? err.message : t('保存に失敗しました。');
 		} finally {
 			busy = false;
 		}
@@ -241,9 +242,9 @@
 	async function unlink() {
 		if (!existingLink) return;
 		const ok = await dialogs.confirm({
-			title: '紐づけを解除しますか？',
-			message: `「${projectName}」と ${existingLink.owner}/${existingLink.repoName} の紐づけを解除します。リポジトリ自体は削除されません。`,
-			confirmLabel: '解除する',
+			title: t('紐づけを解除しますか？'),
+			message: t`「${projectName}」と ${existingLink.owner}/${existingLink.repoName} の紐づけを解除します。リポジトリ自体は削除されません。`,
+			confirmLabel: t('解除する'),
 			danger: true
 		});
 		if (!ok) return;
@@ -251,9 +252,9 @@
 		errorMessage = null;
 		try {
 			await deleteLink(projectId);
-			onUnlinked(projectId, 'リポジトリの紐づけを解除しました。');
+			onUnlinked(projectId, t('リポジトリの紐づけを解除しました。'));
 		} catch (err) {
-			errorMessage = err instanceof Error ? err.message : '紐づけ解除に失敗しました。';
+			errorMessage = err instanceof Error ? err.message : t('紐づけ解除に失敗しました。');
 		} finally {
 			busy = false;
 		}
@@ -262,7 +263,7 @@
 
 <Modal
 	{open}
-	title={existingLink ? 'GitHub 連携の設定' : 'GitHub リポジトリに紐づける'}
+	title={existingLink ? t('GitHub 連携の設定') : t('GitHub リポジトリに紐づける')}
 	description={projectName}
 	size="lg"
 	dismissible={!busy}
@@ -270,7 +271,7 @@
 >
 	<div class="content">
 		<SegmentedControl
-			label="紐づけ方法"
+			label={t('紐づけ方法')}
 			value={tab}
 			onChange={(v) => {
 				tab = v;
@@ -278,8 +279,8 @@
 			}}
 			disabled={busy}
 			options={[
-				{ value: 'existing', label: '既存のリポジトリ' },
-				{ value: 'create', label: '新しく作成' }
+				{ value: 'existing', label: t('既存のリポジトリ') },
+				{ value: 'create', label: t('新しく作成') }
 			]}
 		/>
 
@@ -294,24 +295,24 @@
 						<Search size={14} aria-hidden={true} />
 						<input
 							class="input"
-							placeholder="リポジトリを検索"
-							aria-label="リポジトリを検索"
+							placeholder={t('リポジトリを検索')}
+							aria-label={t('リポジトリを検索')}
 							bind:value={repoSearch}
 							disabled={reposLoading || busy}
 						/>
 					</div>
 					<Button size="sm" variant="ghost" icon={RefreshCw} onclick={loadRepos} disabled={reposLoading || busy}>
-						再読み込み
+						{t('再読み込み')}
 					</Button>
 				</div>
 
-				<div class="repo-list" role="listbox" aria-label="リポジトリ">
+				<div class="repo-list" role="listbox" aria-label={t('リポジトリ')}>
 					{#if reposLoading}
-						<div class="state"><Spinner /> 読み込み中…</div>
+						<div class="state"><Spinner /> {t('読み込み中…')}</div>
 					{:else if reposError}
 						<div class="state error">{reposError}</div>
 					{:else if filteredRepos.length === 0}
-						<div class="state">該当するリポジトリがありません。</div>
+						<div class="state">{t('該当するリポジトリがありません。')}</div>
 					{:else}
 						{#each filteredRepos as repo (repo.id)}
 							<button
@@ -334,15 +335,15 @@
 
 			<div class="grid">
 				<label class="field">
-					<span class="field-label">ブランチ</span>
+					<span class="field-label">{t('ブランチ')}</span>
 					<input class="input" bind:value={branch} placeholder="main" disabled={busy} oninput={() => (checkResult = null)} />
 				</label>
 				<label class="field">
-					<span class="field-label">配置先フォルダ</span>
+					<span class="field-label">{t('配置先フォルダ')}</span>
 					<input
 						class="input"
 						bind:value={targetPath}
-						placeholder="空欄でリポジトリ直下"
+						placeholder={t('空欄でリポジトリ直下')}
 						disabled={busy}
 						oninput={() => (checkResult = null)}
 					/>
@@ -351,68 +352,68 @@
 
 			<div class="check">
 				<Button size="sm" onclick={checkPath} loading={checking} disabled={!selectedRepo || busy}>
-					配置先を確認
+					{t('配置先を確認')}
 				</Button>
 				{#if checkResult}
 					{#if !checkResult.branchExists}
-						<Banner tone="info">ブランチは最初の Push で作成されます。</Banner>
+						<Banner tone="info">{t('ブランチは最初の Push で作成されます。')}</Banner>
 					{:else if checkResult.conflictingFiles.length > 0}
 						<Banner tone="warning">
-							同名のファイルが {checkResult.conflictingFiles.length} 件あり、Push すると上書きされます:
-							{checkResult.conflictingFiles.slice(0, 5).join(', ')}{checkResult.conflictingFiles.length > 5 ? ' ほか' : ''}
+							{t`同名のファイルが ${checkResult.conflictingFiles.length} 件あり、Push すると上書きされます:`}
+							{checkResult.conflictingFiles.slice(0, 5).join(', ')}{checkResult.conflictingFiles.length > 5 ? t(' ほか') : ''}
 						</Banner>
 					{:else if checkResult.existingFileCount > 0}
-						<Banner tone="success">既存ファイルが {checkResult.existingFileCount} 件ありますが、名前の衝突はありません。</Banner>
+						<Banner tone="success">{t`既存ファイルが ${checkResult.existingFileCount} 件ありますが、名前の衝突はありません。`}</Banner>
 					{:else}
-						<Banner tone="success">配置先（{checkResult.normalizedPath || 'リポジトリ直下'}）は空です。</Banner>
+						<Banner tone="success">{t`配置先（${checkResult.normalizedPath || t('リポジトリ直下')}）は空です。`}</Banner>
 					{/if}
 				{/if}
 			</div>
 		{:else}
 			<div class="grid">
 				<label class="field">
-					<span class="field-label">リポジトリ名</span>
+					<span class="field-label">{t('リポジトリ名')}</span>
 					<input class="input" bind:value={newRepoName} placeholder="my-typst-paper" disabled={busy} />
 				</label>
 				<label class="field">
-					<span class="field-label">配置先フォルダ（任意）</span>
-					<input class="input" bind:value={newTargetPath} placeholder="空欄でリポジトリ直下" disabled={busy} />
+					<span class="field-label">{t('配置先フォルダ（任意）')}</span>
+					<input class="input" bind:value={newTargetPath} placeholder={t('空欄でリポジトリ直下')} disabled={busy} />
 				</label>
 			</div>
 			<label class="field">
-				<span class="field-label">説明（任意）</span>
-				<input class="input" bind:value={newRepoDesc} placeholder="Typst で書いたドキュメント" disabled={busy} />
+				<span class="field-label">{t('説明（任意）')}</span>
+				<input class="input" bind:value={newRepoDesc} placeholder={t('Typst で書いたドキュメント')} disabled={busy} />
 			</label>
 			<label class="checkbox">
 				<input type="checkbox" bind:checked={newRepoPrivate} disabled={busy} />
-				<span>非公開（Private）リポジトリとして作成</span>
+				<span>{t('非公開（Private）リポジトリとして作成')}</span>
 			</label>
-			<p class="field-hint">README 付きで作成され、既定のブランチに紐づけます。</p>
+			<p class="field-hint">{t('README 付きで作成され、既定のブランチに紐づけます。')}</p>
 		{/if}
 
 		<label class="field">
-			<span class="field-label">自動 Push</span>
+			<span class="field-label">{t('自動 Push')}</span>
 			<select class="select" bind:value={autoPushMode} disabled={busy}>
-				<option value="inherit">既定の設定に従う（現在 {defaultAutoPush ? 'オン' : 'オフ'}）</option>
-				<option value="enabled">エディタを閉じるときに自動で Push する</option>
-				<option value="disabled">自動で Push しない</option>
+				<option value="inherit">{t`既定の設定に従う（現在 ${defaultAutoPush ? t('オン') : t('オフ')}）`}</option>
+				<option value="enabled">{t('エディタを閉じるときに自動で Push する')}</option>
+				<option value="disabled">{t('自動で Push しない')}</option>
 			</select>
 		</label>
 	</div>
 
 	{#snippet footer()}
 		{#if existingLink}
-			<Button variant="danger-ghost" icon={Unlink} onclick={unlink} disabled={busy}>紐づけを解除</Button>
+			<Button variant="danger-ghost" icon={Unlink} onclick={unlink} disabled={busy}>{t('紐づけを解除')}</Button>
 			<span class="grow"></span>
 		{/if}
-		<Button onclick={onClose} disabled={busy}>キャンセル</Button>
+		<Button onclick={onClose} disabled={busy}>{t('キャンセル')}</Button>
 		<Button
 			variant="primary"
 			loading={busy}
 			disabled={tab === 'existing' ? !selectedRepo : !newRepoName.trim()}
 			onclick={submit}
 		>
-			{tab === 'create' ? '作成して紐づける' : existingLink ? '設定を保存' : '紐づける'}
+			{tab === 'create' ? t('作成して紐づける') : existingLink ? t('設定を保存') : t('紐づける')}
 		</Button>
 	{/snippet}
 </Modal>

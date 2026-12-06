@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/ui/i18n.svelte.ts';
 	import { TriangleAlert } from '@lucide/svelte';
 	import Modal from '#lib/ui/Modal.svelte';
 	import Button from '#lib/ui/Button.svelte';
@@ -22,7 +23,7 @@
 	} = $props();
 
 	const title = $derived(
-		conflict?.reason === 'existing_files' ? '配置先に同名のファイルがあります' : 'リモートに新しい変更があります'
+		conflict?.reason === 'existing_files' ? '配置先に同名のファイルがあります' : t('リモートに新しい変更があります')
 	);
 </script>
 
@@ -36,7 +37,7 @@
 
 			{#if conflict.conflictingFiles.length > 0}
 				<div class="files">
-					<p class="label">上書きされるファイル（{conflict.conflictingFiles.length} 件）</p>
+					<p class="label">{t`上書きされるファイル（${conflict.conflictingFiles.length} 件）`}</p>
 					<ul>
 						{#each conflict.conflictingFiles as path (path)}
 							<li><code>{path}</code></li>
@@ -48,28 +49,28 @@
 			{#if conflict.lastCommitSha || conflict.remoteHeadSha}
 				<dl class="meta">
 					{#if conflict.lastCommitSha}
-						<dt>前回の同期</dt>
+						<dt>{t('前回の同期')}</dt>
 						<dd><code>{conflict.lastCommitSha.slice(0, 7)}</code></dd>
 					{/if}
 					{#if conflict.remoteHeadSha}
-						<dt>リモートの最新</dt>
+						<dt>{t('リモートの最新')}</dt>
 						<dd><code>{conflict.remoteHeadSha.slice(0, 7)}</code></dd>
 					{/if}
 				</dl>
 			{/if}
 
 			<p class="note">
-				上書きしても、リモートの変更はコミット履歴に残ります。
+				{t('上書きしても、リモートの変更はコミット履歴に残ります。')}
 			</p>
 		</div>
 	{/if}
 
 	{#snippet footer()}
-		<Button onclick={onClose} disabled={pushing}>キャンセル</Button>
+		<Button onclick={onClose} disabled={pushing}>{t('キャンセル')}</Button>
 		{#if leaveLabel && onLeave}
 			<Button onclick={onLeave} disabled={pushing}>{leaveLabel}</Button>
 		{/if}
-		<Button variant="danger" loading={pushing} onclick={onForce}>上書きして Push</Button>
+		<Button variant="danger" loading={pushing} onclick={onForce}>{t('上書きして Push')}</Button>
 	{/snippet}
 </Modal>
 

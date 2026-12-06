@@ -1,3 +1,4 @@
+import { t } from '#lib/ui/i18n.svelte.ts';
 import { DISTRIBUTED_FONTS, type DistributedFontEntry } from './fontCatalog';
 import { FONT_FILE_RE, readFamilyName, readFamilyNames } from './fontName';
 import { openCachedDb } from './storage/idb';
@@ -159,13 +160,13 @@ async function uploadResidentFont(file: File, family: string): Promise<{ id: str
 	try {
 		res = await fetch('/api/fonts/resident/upload', { method: 'POST', body: fd });
 	} catch {
-		throw new Error('サーバーに接続できないため、同期できませんでした。');
+		throw new Error(t('サーバーに接続できないため、同期できませんでした。'));
 	}
 	const body = (await res.json().catch(() => ({}))) as {
 		font?: { id: string; familyName: string };
 		error?: string;
 	};
-	if (!res.ok || !body.font) throw new Error(body.error ?? `同期できませんでした（HTTP ${res.status}）。`);
+	if (!res.ok || !body.font) throw new Error(body.error ?? t`同期できませんでした（HTTP ${res.status}）。`);
 	return body.font;
 }
 
@@ -175,7 +176,7 @@ async function uploadResidentFont(file: File, family: string): Promise<{ id: str
  */
 export async function addUserFont(file: File, category: FontCategory, { sync }: { sync: boolean }): Promise<UserFont> {
 	if (!FONT_FILE_RE.test(file.name)) {
-		throw new Error('.ttf / .otf / .ttc / .otc ファイルを選択してください。');
+		throw new Error(t('.ttf / .otf / .ttc / .otc ファイルを選択してください。'));
 	}
 	const buf = await file.arrayBuffer();
 	const bytes = new Uint8Array(buf);
@@ -218,7 +219,7 @@ async function installDistributedFont(entry: DistributedFontEntry): Promise<User
 				const body = (await res.json()) as { error?: string };
 				if (body.error) detail = body.error;
 			} catch {}
-			throw new Error(`${file.fileName} の取得に失敗しました (${detail})`);
+			throw new Error(t`${file.fileName} の取得に失敗しました (${detail})`);
 		}
 
 		const buf = await res.arrayBuffer();
@@ -286,11 +287,11 @@ async function deleteResidentFont(cloudId: string): Promise<void> {
 	try {
 		res = await fetch(`/api/fonts/resident/${encodeURIComponent(cloudId)}`, { method: 'DELETE' });
 	} catch {
-		throw new Error('サーバーに接続できないため、削除できませんでした。');
+		throw new Error(t('サーバーに接続できないため、削除できませんでした。'));
 	}
 	if (res.ok || res.status === 404) return;
-	if (res.status === 401) throw new Error('同期したフォントを削除するにはサインインしてください。');
-	throw new Error(`削除できませんでした（HTTP ${res.status}）。`);
+	if (res.status === 401) throw new Error(t('同期したフォントを削除するにはサインインしてください。'));
+	throw new Error(t`削除できませんでした（HTTP ${res.status}）。`);
 }
 
 /** 同期したフォントはサーバーから先に削除する（失敗したのに手元だけ消すと、次の同期で戻ってしまう） */

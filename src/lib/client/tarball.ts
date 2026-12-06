@@ -1,3 +1,4 @@
+import { t } from '#lib/ui/i18n.svelte.ts';
 /**
  * GitHub の tarball（tar.gz）をブラウザ内で展開する最小限の実装。
  * ustar 形式、pax 拡張ヘッダ（path=）、GNU longname（'L'）に対応する。
@@ -110,11 +111,11 @@ export function parseTar(buf: Uint8Array, options: ExtractOptions = {}): TarEntr
 
     total += size;
     if (entries.length + 1 > maxFiles) {
-      throw new TarballLimitError(`ファイル数が上限（${maxFiles} 件）を超えています。サブフォルダを指定してください。`);
+      throw new TarballLimitError(t`ファイル数が上限（${maxFiles} 件）を超えています。サブフォルダを指定してください。`);
     }
     if (total > maxTotal) {
       throw new TarballLimitError(
-        `合計サイズが上限（${Math.round(maxTotal / 1024 / 1024)} MB）を超えています。サブフォルダを指定してください。`
+        t`合計サイズが上限（${Math.round(maxTotal / 1024 / 1024)} MB）を超えています。サブフォルダを指定してください。`
       );
     }
     entries.push({ path, data: data.slice() });

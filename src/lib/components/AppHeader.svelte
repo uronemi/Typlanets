@@ -2,11 +2,13 @@
 	import { page } from '$app/state';
 	import Logo from './Logo.svelte';
 	import AccountMenu from './AccountMenu.svelte';
+	import HeaderControls from './HeaderControls.svelte';
+	import { t } from '#lib/ui/i18n.svelte.ts';
 
-	const links = [
-		{ href: '/', label: 'プロジェクト' },
-		{ href: '/settings', label: '設定' }
-	];
+	const links = $derived([
+		{ href: '/', label: t('プロジェクト') },
+		{ href: '/settings', label: t('設定') }
+	]);
 
 	function isActive(href: string): boolean {
 		const path = page.url.pathname;
@@ -16,8 +18,8 @@
 
 <header class="app-header">
 	<div class="inner">
-		<a href="/" class="brand" aria-label="Typlanets ホーム"><Logo /></a>
-		<nav aria-label="メイン">
+		<a href="/" class="brand" aria-label={t('Typlanets ホーム')}><Logo /></a>
+		<nav aria-label={t('メイン')}>
 			{#each links as link (link.href)}
 				<a
 					href={link.href}
@@ -30,6 +32,7 @@
 			{/each}
 		</nav>
 		<div class="spacer"></div>
+		<HeaderControls />
 		<AccountMenu />
 	</div>
 </header>

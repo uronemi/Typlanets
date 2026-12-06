@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/ui/i18n.svelte.ts';
 	import {
 		ChevronDown,
 		ChevronLeft,
@@ -114,9 +115,9 @@
 	async function copyText(text: string) {
 		try {
 			await navigator.clipboard.writeText(text);
-			toast.success('コピーしました。');
+			toast.success(t('コピーしました。'));
 		} catch {
-			toast.error('コピーできませんでした。');
+			toast.error(t('コピーできませんでした。'));
 		}
 	}
 </script>
@@ -125,32 +126,32 @@
 	<div class="toolbar">
 		{#if mode === 'slide'}
 			<div class="group">
-				<IconButton icon={ChevronLeft} label="前のスライド" size="sm" disabled={safeIndex <= 0} onclick={() => onSlideIndexChange(safeIndex - 1)} />
+				<IconButton icon={ChevronLeft} label={t('前のスライド')} size="sm" disabled={safeIndex <= 0} onclick={() => onSlideIndexChange(safeIndex - 1)} />
 				<span class="counter" aria-live="polite">{pageCount > 0 ? safeIndex + 1 : 0} / {pageCount}</span>
 				<IconButton
 					icon={ChevronRight}
-					label="次のスライド"
+					label={t('次のスライド')}
 					size="sm"
 					disabled={safeIndex >= pageCount - 1}
 					onclick={() => onSlideIndexChange(safeIndex + 1)}
 				/>
 				<IconButton
 					icon={Presentation}
-					label="このスライドからプレゼン"
+					label={t('このスライドからプレゼン')}
 					size="sm"
 					disabled={pageCount === 0}
 					onclick={() => (presenting = true)}
 				/>
 			</div>
 			<SegmentedControl
-				label="スライドの比率"
+				label={t('スライドの比率')}
 				size="sm"
 				value={aspect}
 				onChange={onAspectChange}
 				options={[
 					{ value: '16:9', label: '16:9' },
 					{ value: '4:3', label: '4:3' },
-					{ value: 'custom', label: '指定なし', title: 'ソースの #set page(...) に従う' }
+					{ value: 'custom', label: t('指定なし'), title: t('ソースの #set page(...) に従う') }
 				]}
 			/>
 		{/if}
@@ -158,15 +159,15 @@
 		<div class="spacer"></div>
 
 		{#if compiling}
-			<span class="status"><Spinner size={12} /> 更新中</span>
+			<span class="status"><Spinner size={12} /> {t('更新中')}</span>
 		{/if}
 
 		<div class="group zoom">
-			<IconButton icon={Minus} label="縮小" size="sm" disabled={zoom <= ZOOM_STEPS[0]} onclick={() => stepZoom(-1)} />
-			<button type="button" class="zoom-value" title="100% に戻す" onclick={() => setZoom(100)}>{zoom}%</button>
+			<IconButton icon={Minus} label={t('縮小')} size="sm" disabled={zoom <= ZOOM_STEPS[0]} onclick={() => stepZoom(-1)} />
+			<button type="button" class="zoom-value" title={t('100% に戻す')} onclick={() => setZoom(100)}>{zoom}%</button>
 			<IconButton
 				icon={Plus}
-				label="拡大"
+				label={t('拡大')}
 				size="sm"
 				disabled={zoom >= ZOOM_STEPS[ZOOM_STEPS.length - 1]}
 				onclick={() => stepZoom(1)}
@@ -181,12 +182,12 @@
 		class:slide={mode === 'slide'}
 		tabindex="0"
 		role="region"
-		aria-label="プレビュー"
+		aria-label={t('プレビュー')}
 		onkeydown={onStageKeydown}
 	>
 		{#if !stageSvg && (!error || diagnostics.length > 0)}
 			<div class="placeholder">
-				{#if compiling}<Spinner size={18} /> コンパイルしています…{:else if errorCount > 0}エラーを修正するとプレビューが表示されます{:else}プレビューはここに表示されます{/if}
+				{#if compiling}<Spinner size={18} /> {t('コンパイルしています…')}{:else if errorCount > 0}{t('エラーを修正するとプレビューが表示されます')}{:else}{t('プレビューはここに表示されます')}{/if}
 			</div>
 		{:else if stageSvg}
 			<div class="paper" class:stale={errorCount > 0} style:width="{zoom}%" style:max-width="{Math.round(9 * zoom)}px">
@@ -199,13 +200,13 @@
 	</div>
 
 	{#if mode === 'slide' && pageCount > 1}
-		<div class="thumbs" role="tablist" aria-label="スライド一覧">
+		<div class="thumbs" role="tablist" aria-label={t('スライド一覧')}>
 			{#each slidePages as page, idx (idx)}
 				<button
 					type="button"
 					role="tab"
 					aria-selected={idx === safeIndex}
-					aria-label="スライド {idx + 1}"
+					aria-label={t`スライド ${idx + 1}`}
 					class="thumb"
 					class:active={idx === safeIndex}
 					onclick={() => onSlideIndexChange(idx)}
@@ -218,11 +219,11 @@
 	{/if}
 
 	{#if diagnostics.length > 0}
-		<section class="diagnostics" class:open={diagOpen} aria-label="問題">
+		<section class="diagnostics" class:open={diagOpen} aria-label={t('問題')}>
 			<div class="diag-bar">
 			<button type="button" class="diag-head" aria-expanded={diagOpen} onclick={() => (diagOpen = !diagOpen)}>
 				<span class="diag-chev" class:open={diagOpen}><ChevronDown size={14} aria-hidden={true} /></span>
-				<span class="diag-title">問題</span>
+				<span class="diag-title">{t('問題')}</span>
 				{#if errorCount > 0}
 					<span class="count error"><CircleAlert size={12} aria-hidden={true} />{errorCount}</span>
 				{/if}
@@ -230,25 +231,25 @@
 					<span class="count warning"><TriangleAlert size={12} aria-hidden={true} />{warningCount}</span>
 				{/if}
 				{#if errorCount > 0 && stageSvg}
-					<span class="diag-note">直前に成功したプレビューを表示しています</span>
+					<span class="diag-note">{t('直前に成功したプレビューを表示しています')}</span>
 				{/if}
 			</button>
-			<IconButton icon={Copy} label="すべてコピー" size="sm" onclick={() => copyText(diagnostics.map(formatDiagnostic).join('\n'))} />
+			<IconButton icon={Copy} label={t('すべてコピー')} size="sm" onclick={() => copyText(diagnostics.map(formatDiagnostic).join('\n'))} />
 			</div>
 			{#if diagOpen}
 				<ul class="diag-list">
 					{#each diagnostics as d, i (i)}
 						<li class="diag-item">
 							{#if d.severity === 'error'}
-								<CircleAlert size={14} class="ic-error" aria-label="エラー" />
+								<CircleAlert size={14} class="ic-error" aria-label={t('エラー')} />
 							{:else}
-								<TriangleAlert size={14} class="ic-warning" aria-label="警告" />
+								<TriangleAlert size={14} class="ic-warning" aria-label={t('警告')} />
 							{/if}
 							<span class="diag-msg">{d.message}</span>
-							<button type="button" class="diag-loc" title="この位置へ移動" onclick={() => onDiagnosticClick(d)}>
+							<button type="button" class="diag-loc" title={t('この位置へ移動')} onclick={() => onDiagnosticClick(d)}>
 								{locationOf(d)}
 							</button>
-							<IconButton icon={Copy} label="コピー" size="sm" class="diag-copy" onclick={() => copyText(formatDiagnostic(d))} />
+							<IconButton icon={Copy} label={t('コピー')} size="sm" class="diag-copy" onclick={() => copyText(formatDiagnostic(d))} />
 						</li>
 					{/each}
 				</ul>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/ui/i18n.svelte.ts';
 	import { onMount, untrack } from 'svelte';
 	import {
 		Copy,
@@ -39,15 +40,15 @@
 	import { normalizeProjectPath } from '#lib/paths.ts';
 	import type { PublishedArtifactSummary } from '#lib/types/artifacts.ts';
 
-	const sections = [
-		{ id: 'account', label: 'アカウント' },
-		{ id: 'sync', label: '同期' },
-		{ id: 'appearance', label: '外観' },
-		{ id: 'fonts', label: 'フォント' },
-		{ id: 'templates', label: '共通テンプレート' },
-		{ id: 'links', label: '公開中のリンク' },
+	const sections = $derived([
+		{ id: 'account', label: t('アカウント') },
+		{ id: 'sync', label: t('同期') },
+		{ id: 'appearance', label: t('外観') },
+		{ id: 'fonts', label: t('フォント') },
+		{ id: 'templates', label: t('共通テンプレート') },
+		{ id: 'links', label: t('公開中のリンク') },
 		{ id: 'github', label: 'GitHub' }
-	];
+	]);
 
 	let globalFiles = $state<ProjectFile[]>([]);
 	let artifacts = $state<PublishedArtifactSummary[]>([]);
@@ -78,7 +79,7 @@
 			const data = (await res.json()) as { artifacts?: PublishedArtifactSummary[] };
 			artifacts = data.artifacts ?? [];
 		} catch {
-			toast.error('公開中のリンクを取得できませんでした。');
+			toast.error(t('公開中のリンクを取得できませんでした。'));
 		} finally {
 			artifactsLoading = false;
 		}
@@ -103,9 +104,9 @@
 		try {
 			await session.logout();
 			artifacts = [];
-			toast.info('ログアウトしました。');
+			toast.info(t('ログアウトしました。'));
 		} catch {
-			toast.error('ログアウトに失敗しました。');
+			toast.error(t('ログアウトに失敗しました。'));
 		} finally {
 			accountBusy = false;
 		}
@@ -113,10 +114,10 @@
 
 	async function disconnect() {
 		const ok = await dialogs.confirm({
-			title: 'GitHub 連携を解除しますか？',
+			title: t('GitHub 連携を解除しますか？'),
 			message:
-				'GitHub の認可を取り消し、すべての端末でログアウトします。プロジェクトと公開中のリンクは残ります。',
-			confirmLabel: '連携を解除',
+				t('GitHub の認可を取り消し、すべての端末でログアウトします。プロジェクトと公開中のリンクは残ります。'),
+			confirmLabel: t('連携を解除'),
 			danger: true
 		});
 		if (!ok) return;
@@ -124,9 +125,9 @@
 		try {
 			await session.disconnect();
 			artifacts = [];
-			toast.success('GitHub 連携を解除しました。');
+			toast.success(t('GitHub 連携を解除しました。'));
 		} catch {
-			toast.error('連携の解除に失敗しました。');
+			toast.error(t('連携の解除に失敗しました。'));
 		} finally {
 			accountBusy = false;
 		}
@@ -146,7 +147,7 @@
 			session.setDefaultAutoPush(next);
 		} catch {
 			input.checked = !next;
-			toast.error('設定を保存できませんでした。');
+			toast.error(t('設定を保存できませんでした。'));
 		} finally {
 			savingAutoPush = false;
 		}
@@ -157,20 +158,20 @@
 	function validatePath(current?: string) {
 		return (raw: string) => {
 			const path = normalizeProjectPath(raw);
-			if (!path) return '使用できない文字が含まれているか、空です。';
-			if (path !== current && globalFiles.some((f) => f.path === path)) return '同じ名前のファイルがすでにあります。';
+			if (!path) return t('使用できない文字が含まれているか、空です。');
+			if (path !== current && globalFiles.some((f) => f.path === path)) return t('同じ名前のファイルがすでにあります。');
 			return null;
 		};
 	}
 
 	async function createTemplate() {
 		const raw = await dialogs.prompt({
-			title: '共通テンプレートを作成',
-			message: '全プロジェクトから #import で読み込めます。',
-			label: 'ファイル名',
+			title: t('共通テンプレートを作成'),
+			message: t('全プロジェクトから #import で読み込めます。'),
+			label: t('ファイル名'),
 			defaultValue: 'template.typ',
 			selectRange: [0, 8],
-			confirmLabel: '作成',
+			confirmLabel: t('作成'),
 			validate: validatePath()
 		});
 		if (raw === null) return;
@@ -191,7 +192,7 @@
 			await saveGlobalPreloadFile(await browserFileToProjectFile(f, path));
 		}
 		await refreshGlobal();
-		if (list.length > 0) toast.success(`${list.length} 件のファイルを追加しました。`);
+		if (list.length > 0) toast.success(t`${list.length} 件のファイルを追加しました。`);
 	}
 
 	async function saveEditing() {
@@ -199,14 +200,14 @@
 		await saveGlobalPreloadFile({ path: editing.path, kind: 'text', content: editing.content, updatedAt: Date.now() });
 		await refreshGlobal();
 		editing = null;
-		toast.success('保存しました。');
+		toast.success(t('保存しました。'));
 	}
 
 	async function removeTemplate(path: string) {
 		const ok = await dialogs.confirm({
-			title: `「${path}」を削除しますか？`,
-			message: `${sync.active ? '同期している他の端末からも削除されます。' : ''}読み込んでいるプロジェクトはコンパイルできなくなります。`,
-			confirmLabel: '削除',
+			title: t`「${path}」を削除しますか？`,
+			message: t`${sync.active ? t('同期している他の端末からも削除されます。') : ''}読み込んでいるプロジェクトはコンパイルできなくなります。`,
+			confirmLabel: t('削除'),
 			danger: true
 		});
 		if (!ok) return;
@@ -238,7 +239,7 @@
 				if (copiedSlug === slug) copiedSlug = null;
 			}, 1500);
 		} catch {
-			toast.error('コピーできませんでした。');
+			toast.error(t('コピーできませんでした。'));
 		}
 	}
 
@@ -255,9 +256,9 @@
 
 	async function unpublish(item: PublishedArtifactSummary) {
 		const ok = await dialogs.confirm({
-			title: `「${item.title}」の公開を停止しますか？`,
-			message: 'リンクは閲覧できなくなり、データはサーバーから削除されます。',
-			confirmLabel: '公開を停止',
+			title: t`「${item.title}」の公開を停止しますか？`,
+			message: t('リンクは閲覧できなくなり、データはサーバーから削除されます。'),
+			confirmLabel: t('公開を停止'),
 			danger: true
 		});
 		if (!ok) return;
@@ -267,20 +268,20 @@
 			if (!res.ok) throw new Error(`HTTP ${res.status}`);
 			artifacts = artifacts.filter((a) => a.slug !== item.slug);
 			await clearLocalPublished(item.slug);
-			toast.success(`「${item.title}」の公開を停止しました。`);
+			toast.success(t`「${item.title}」の公開を停止しました。`);
 		} catch {
-			toast.error('公開を停止できませんでした。');
+			toast.error(t('公開を停止できませんでした。'));
 		} finally {
 			deletingSlug = null;
 		}
 	}
 </script>
 
-<svelte:head><title>設定 - Typlanets</title></svelte:head>
+<svelte:head><title>{t('設定 - Typlanets')}</title></svelte:head>
 
 <div class="page">
-	<nav class="side" aria-label="設定の項目">
-		<h1>設定</h1>
+	<nav class="side" aria-label={t('設定の項目')}>
+		<h1>{t('設定')}</h1>
 		<ul>
 			{#each sections as s (s.id)}
 				<li><a href="#{s.id}">{s.label}</a></li>
@@ -290,9 +291,9 @@
 
 	<div class="content">
 		<section id="account" class="section">
-			<header><h2>アカウント</h2></header>
+			<header><h2>{t('アカウント')}</h2></header>
 			{#if !session.loaded}
-				<div class="state"><Spinner /> 読み込み中…</div>
+				<div class="state"><Spinner /> {t('読み込み中…')}</div>
 			{:else if session.state.authenticated}
 				<div class="account">
 					{#if session.state.avatarUrl}
@@ -301,39 +302,39 @@
 					<div class="account-info">
 						<p class="account-name">@{session.state.githubUsername ?? session.state.username}</p>
 						<p class="muted">
-							GitHub でサインインしています
-							{#if !session.state.connected}<Badge tone="warning">認可の更新が必要</Badge>{/if}
+							{t('GitHub でサインインしています')}
+							{#if !session.state.connected}<Badge tone="warning">{t('認可の更新が必要')}</Badge>{/if}
 						</p>
 					</div>
 					<div class="account-actions">
 						{#if !session.state.connected}
-							<Button variant="primary" icon={Github} href={session.loginUrl('/settings')}>再認可</Button>
+							<Button variant="primary" icon={Github} href={session.loginUrl('/settings')}>{t('再認可')}</Button>
 						{/if}
-						<Button icon={LogOut} onclick={logout} disabled={accountBusy}>ログアウト</Button>
+						<Button icon={LogOut} onclick={logout} disabled={accountBusy}>{t('ログアウト')}</Button>
 					</div>
 				</div>
 				<div class="danger-zone">
 					<div>
-						<p class="dz-title">GitHub 連携を解除</p>
-						<p class="muted">GitHub の認可を取り消し、すべての端末でログアウトします。</p>
+						<p class="dz-title">{t('GitHub 連携を解除')}</p>
+						<p class="muted">{t('GitHub の認可を取り消し、すべての端末でログアウトします。')}</p>
 					</div>
-					<Button variant="danger-ghost" icon={Unlink} onclick={disconnect} disabled={accountBusy}>連携を解除</Button>
+					<Button variant="danger-ghost" icon={Unlink} onclick={disconnect} disabled={accountBusy}>{t('連携を解除')}</Button>
 				</div>
 			{:else}
 				<div class="signin">
 					<p class="muted">
-						編集と PDF 書き出しはサインインなしで使えます。サインインすると端末間の同期、GitHub への Push、リンク共有が使えます。
+						{t('編集と PDF 書き出しはサインインなしで使えます。サインインすると端末間の同期、GitHub への Push、リンク共有が使えます。')}
 					</p>
-					<Button variant="primary" icon={Github} href={session.loginUrl('/settings')}>GitHub でサインイン</Button>
+					<Button variant="primary" icon={Github} href={session.loginUrl('/settings')}>{t('GitHub でサインイン')}</Button>
 				</div>
 			{/if}
 		</section>
 
 		<section id="sync" class="section">
 			<header>
-				<h2>同期</h2>
+				<h2>{t('同期')}</h2>
 				<p class="muted">
-					プロジェクト、共通テンプレート、一覧のフォルダを他の端末と同じ状態にします。同じものを別々に編集した場合は、新しい方で上書きされます。
+					{t('プロジェクト、共通テンプレート、一覧のフォルダを他の端末と同じ状態にします。同じものを別々に編集した場合は、新しい方で上書きされます。')}
 				</p>
 			</header>
 			{#if session.state.authenticated}
@@ -343,76 +344,75 @@
 						checked={sync.enabled === true}
 						onchange={(e) => sync.setEnabled(e.currentTarget.checked)}
 					/>
-					<span>この端末で同期する</span>
+					<span>{t('この端末で同期する')}</span>
 				</label>
 				<p class="field-hint">
-					オンにすると、この端末のデータをサーバーに保存します。オフにしても、サーバーに保存済みのデータは残ります。
+					{t('オンにすると、この端末のデータをサーバーに保存します。オフにしても、サーバーに保存済みのデータは残ります。')}
 				</p>
 				<div class="sync-status">
 					<Button size="sm" icon={RefreshCw} loading={sync.running} disabled={!sync.active} onclick={() => sync.run()}>
-						今すぐ同期
+						{t('今すぐ同期')}
 					</Button>
 					{#if sync.lastSyncedAt}
-						<span class="subtle">最終同期 {formatDate(new Date(sync.lastSyncedAt).toISOString())}</span>
+						<span class="subtle">{t`最終同期 ${formatDate(new Date(sync.lastSyncedAt).toISOString())}`}</span>
 					{/if}
 				</div>
 				{#if sync.error}<p class="sync-error" role="alert">{sync.error}</p>{/if}
 			{:else}
-				<p class="empty">サインインすると使えます。</p>
+				<p class="empty">{t('サインインすると使えます。')}</p>
 			{/if}
 		</section>
 
 		<section id="appearance" class="section">
-			<header><h2>外観</h2></header>
+			<header><h2>{t('外観')}</h2></header>
 			<div class="field">
-				<span class="field-label">テーマ</span>
+				<span class="field-label">{t('テーマ')}</span>
 				<SegmentedControl
-					label="テーマ"
+					label={t('テーマ')}
 					value={theme.preference}
 					onChange={(v: ThemePreference) => theme.set(v)}
 					options={[
-						{ value: 'system', label: 'システム', icon: Monitor },
-						{ value: 'light', label: 'ライト', icon: Sun },
-						{ value: 'dark', label: 'ダーク', icon: Moon }
+						{ value: 'system', label: t('システム'), icon: Monitor },
+						{ value: 'light', label: t('ライト'), icon: Sun },
+						{ value: 'dark', label: t('ダーク'), icon: Moon }
 					]}
 				/>
 			</div>
 		</section>
 
 		<section id="fonts" class="section">
-			<header><h2>フォント</h2></header>
+			<header><h2>{t('フォント')}</h2></header>
 			<FontManager />
 		</section>
 
 		<section id="templates" class="section">
 			<header class="with-actions">
 				<div>
-					<h2>共通テンプレート</h2>
+					<h2>{t('共通テンプレート')}</h2>
 					<p class="muted">
-						全プロジェクトから <code>#import "template.typ": *</code> のように読み込めます。{sync.active
-							? '他の端末と同期します。'
-							: 'このブラウザにだけ保存されます。'}
+						{t('全プロジェクトから')} <code>#import "template.typ": *</code>{t('のように読み込めます。')}
+						{sync.active ? t('他の端末と同期します。') : t('このブラウザにだけ保存されます。')}
 					</p>
 				</div>
 				<div class="actions">
 					<input bind:this={uploadInput} type="file" multiple hidden onchange={uploadTemplates} />
-					<Button size="sm" icon={Upload} onclick={() => uploadInput?.click()}>アップロード</Button>
-					<Button size="sm" icon={FilePlus} onclick={createTemplate}>新規作成</Button>
+					<Button size="sm" icon={Upload} onclick={() => uploadInput?.click()}>{t('アップロード')}</Button>
+					<Button size="sm" icon={FilePlus} onclick={createTemplate}>{t('新規作成')}</Button>
 				</div>
 			</header>
 			{#if globalFiles.length === 0}
-				<p class="empty">共通テンプレートはまだありません。</p>
+				<p class="empty">{t('共通テンプレートはまだありません。')}</p>
 			{:else}
 				<ul class="list">
 					{#each globalFiles as f (f.path)}
 						<li>
 							<code class="path">{f.path}</code>
-							<span class="subtle">{f.kind === 'text' ? 'テキスト' : f.mimeType}</span>
+							<span class="subtle">{f.kind === 'text' ? t('テキスト') : f.mimeType}</span>
 							<span class="grow"></span>
 							{#if f.kind === 'text'}
-								<IconButton icon={Pencil} label="{f.path} を編集" size="sm" onclick={() => (editing = { path: f.path, content: f.content })} />
+								<IconButton icon={Pencil} label={t`${f.path} を編集`} size="sm" onclick={() => (editing = { path: f.path, content: f.content })} />
 							{/if}
-							<IconButton icon={Trash2} label="{f.path} を削除" size="sm" tone="danger" onclick={() => removeTemplate(f.path)} />
+							<IconButton icon={Trash2} label={t`${f.path} を削除`} size="sm" tone="danger" onclick={() => removeTemplate(f.path)} />
 						</li>
 					{/each}
 				</ul>
@@ -420,13 +420,13 @@
 		</section>
 
 		<section id="links" class="section">
-			<header><h2>公開中のリンク</h2></header>
+			<header><h2>{t('公開中のリンク')}</h2></header>
 			{#if !session.state.authenticated}
-				<p class="empty">共有リンクを発行・管理するにはサインインしてください。</p>
+				<p class="empty">{t('共有リンクを発行・管理するにはサインインしてください。')}</p>
 			{:else if artifactsLoading}
-				<div class="state"><Spinner /> 読み込み中…</div>
+				<div class="state"><Spinner /> {t('読み込み中…')}</div>
 			{:else if artifacts.length === 0}
-				<p class="empty">公開中のリンクはありません。エディタの「共有」から発行できます。</p>
+				<p class="empty">{t('公開中のリンクはありません。エディタの「共有」から発行できます。')}</p>
 			{:else}
 				<ul class="list">
 					{#each artifacts as a (a.slug)}
@@ -436,20 +436,20 @@
 									{a.title}<ExternalLink size={12} aria-hidden={true} />
 								</a>
 								<p class="subtle">
-									{a.mode === 'slide' ? 'スライド' : 'ドキュメント'} · {a.pageCount} ページ · 更新 {formatDate(a.updatedAt)}
-									{#if a.expiresAt}· {isExpired(a.expiresAt) ? '期限切れ' : `${formatDate(a.expiresAt)} まで`}{/if}
+									{a.mode === 'slide' ? t('スライド') : t('ドキュメント')} · {t`${a.pageCount} ページ`} · {t`更新 ${formatDate(a.updatedAt)}`}
+									{#if a.expiresAt}· {isExpired(a.expiresAt) ? t('期限切れ') : t`${formatDate(a.expiresAt)} まで`}{/if}
 								</p>
 							</div>
-							{#if isExpired(a.expiresAt)}<Badge tone="danger">期限切れ</Badge>{/if}
-							{#if a.allowPdfDownload}<Badge>PDF 可</Badge>{/if}
+							{#if isExpired(a.expiresAt)}<Badge tone="danger">{t('期限切れ')}</Badge>{/if}
+							{#if a.allowPdfDownload}<Badge>{t('PDF 可')}</Badge>{/if}
 							<IconButton
 								icon={copiedSlug === a.slug ? Check : Copy}
-								label="リンクをコピー"
+								label={t('リンクをコピー')}
 								size="sm"
 								onclick={() => copyLink(a.slug)}
 							/>
 							<Button size="sm" variant="danger-ghost" loading={deletingSlug === a.slug} onclick={() => unpublish(a)}>
-								公開停止
+								{t('公開停止')}
 							</Button>
 						</li>
 					{/each}
@@ -467,11 +467,11 @@
 						disabled={savingAutoPush}
 						onchange={setDefaultAutoPush}
 					/>
-					<span>エディタを閉じたときに自動で Push する</span>
+					<span>{t('エディタを閉じたときに自動で Push する')}</span>
 				</label>
-				<p class="field-hint">プロジェクトごとに変更できます。</p>
+				<p class="field-hint">{t('プロジェクトごとに変更できます。')}</p>
 			{:else}
-				<p class="empty">サインインすると使えます。</p>
+				<p class="empty">{t('サインインすると使えます。')}</p>
 			{/if}
 		</section>
 	</div>
@@ -480,12 +480,12 @@
 <Modal open={Boolean(editing)} title={editing?.path ?? ''} size="lg" onClose={() => (editing = null)}>
 	{#if editing}
 		<div class="template-editor">
-			<Editor value={editing.content} onchange={(v) => editing && (editing.content = v)} label="{editing.path} のソースコード" />
+			<Editor value={editing.content} onchange={(v) => editing && (editing.content = v)} label={t`${editing.path} のソースコード`} />
 		</div>
 	{/if}
 	{#snippet footer()}
-		<Button onclick={() => (editing = null)}>キャンセル</Button>
-		<Button variant="primary" onclick={saveEditing}>保存</Button>
+		<Button onclick={() => (editing = null)}>{t('キャンセル')}</Button>
+		<Button variant="primary" onclick={saveEditing}>{t('保存')}</Button>
 	{/snippet}
 </Modal>
 

@@ -1,3 +1,4 @@
+import { t } from '#lib/ui/i18n.svelte.ts';
 /**
  * プロジェクトの内容を使った補完（codemirror-lang-typst の組み込み補完に追加する）。
  * - #import / #include / #image(...) などの文字列の中: プロジェクト内のファイルパス
@@ -77,7 +78,7 @@ export function projectCompletionSource(getData: () => CompletionData | null): C
 			const pattern = pathCtx.kind === 'any' ? null : EXTENSIONS[pathCtx.kind];
 			const options: Completion[] = [...new Set(data.paths)]
 				.filter((p) => p !== data.currentPath && (!pattern || pattern.test(p)))
-				.map((p) => ({ label: relativePath(data.currentPath, p), type: 'text', detail: 'ファイル', boost: 10 }));
+				.map((p) => ({ label: relativePath(data.currentPath, p), type: 'text', detail: t('ファイル'), boost: 10 }));
 			if (options.length === 0) return null;
 			return { from: context.pos - pathCtx.partial.length, options, validFor: /^[^"\n]*$/ };
 		}

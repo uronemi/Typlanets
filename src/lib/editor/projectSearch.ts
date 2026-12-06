@@ -1,3 +1,4 @@
+import { t } from '#lib/ui/i18n.svelte.ts';
 /**
  * プロジェクト内の検索・置換（純粋関数）。
  * 位置は 1 始まりの行・列（エディタの jumpTo と診断に合わせる）。
@@ -57,7 +58,7 @@ export function validateQuery(query: string, opts: SearchOptions): string | null
 		buildSearchRegExp(query, opts);
 		return null;
 	} catch {
-		return '正規表現が正しくありません。';
+		return t('正規表現が正しくありません。');
 	}
 }
 

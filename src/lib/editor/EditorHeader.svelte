@@ -14,6 +14,8 @@
 	import Github from '#lib/ui/GitHubIcon.svelte';
 	import Logo from '#lib/components/Logo.svelte';
 	import AccountMenu from '#lib/components/AccountMenu.svelte';
+	import HeaderControls from '#lib/components/HeaderControls.svelte';
+	import { t } from '#lib/ui/i18n.svelte.ts';
 	import Button from '#lib/ui/Button.svelte';
 	import IconButton from '#lib/ui/IconButton.svelte';
 	import SegmentedControl from '#lib/ui/SegmentedControl.svelte';
@@ -57,11 +59,11 @@
 
 	async function rename() {
 		const next = await dialogs.prompt({
-			title: 'プロジェクト名を変更',
-			label: 'プロジェクト名',
+			title: t('プロジェクト名を変更'),
+			label: t('プロジェクト名'),
 			defaultValue: project.name,
-			confirmLabel: '変更',
-			validate: (v) => (v.trim() ? null : '名前を入力してください。')
+			confirmLabel: t('変更'),
+			validate: (v) => (v.trim() ? null : t('名前を入力してください。'))
 		});
 		if (next !== null) await session.rename(next);
 	}
@@ -69,73 +71,74 @@
 
 <header class="editor-header">
 	<div class="left">
-		<a class="home" href="/" onclick={onHome} title="プロジェクト一覧へ戻る" aria-label="プロジェクト一覧へ戻る">
+		<a class="home" href="/" onclick={onHome} title={t('プロジェクト一覧へ戻る')} aria-label={t('プロジェクト一覧へ戻る')}>
 			<ChevronLeft size={16} aria-hidden={true} />
 			<Logo wordmark={false} size={20} />
 		</a>
 		<IconButton
 			icon={PanelLeft}
-			label={sidebarOpen ? 'サイドバーを閉じる (Ctrl+B)' : 'サイドバーを開く (Ctrl+B)'}
+			label={sidebarOpen ? t('サイドバーを閉じる (Ctrl+B)') : t('サイドバーを開く (Ctrl+B)')}
 			tone="on-sky"
 			active={false}
 			onclick={onToggleSidebar}
 		/>
-		<button type="button" class="project-name" onclick={rename} title="クリックして名前を変更">
+		<button type="button" class="project-name" onclick={rename} title={t('クリックして名前を変更')}>
 			{project.name}
 		</button>
 		<span class="save" aria-live="polite">
 			{#if session.saveStatus === 'saving'}
-				<Loader size={12} class="spin" aria-hidden={true} />保存中
+				<Loader size={12} class="spin" aria-hidden={true} />{t('保存中')}
 			{:else if session.saveStatus === 'dirty'}
-				<span class="dot" aria-hidden="true"></span>未保存
+				<span class="dot" aria-hidden="true"></span>{t('未保存')}
 			{:else if session.saveStatus === 'error'}
-				<CircleAlert size={12} aria-hidden={true} /><span title={session.saveError}>保存に失敗</span>
+				<CircleAlert size={12} aria-hidden={true} /><span title={session.saveError}>{t('保存に失敗')}</span>
 			{:else}
-				<Check size={12} aria-hidden={true} />保存済み
+				<Check size={12} aria-hidden={true} />{t('保存済み')}
 			{/if}
 		</span>
 	</div>
 
 	<div class="center">
 		<SegmentedControl
-			label="編集モード"
+			label={t('編集モード')}
 			size="sm"
 			value={session.mode}
 			onChange={(m) => session.setMode(m)}
 			options={[
-				{ value: 'pdf', label: 'ドキュメント', icon: FileText },
-				{ value: 'slide', label: 'スライド', icon: Presentation }
+				{ value: 'pdf', label: t('ドキュメント'), icon: FileText },
+				{ value: 'slide', label: t('スライド'), icon: Presentation }
 			]}
 		/>
 	</div>
 
 	<div class="right">
-		<Popover label="GitHub 同期" bind:open={githubOpen} width={320}>
+		<Popover label={t('GitHub 同期')} bind:open={githubOpen} width={320}>
 			{#snippet trigger(props)}
 				<button
 					type="button"
 					class="gh-btn"
 					class:attention={status === 'dirty' || status === 'conflict' || status === 'error'}
-					title={status ? `GitHub: ${syncStatusLabel[status]}` : 'GitHub 同期'}
+					title={status ? `GitHub: ${t(syncStatusLabel[status])}` : t('GitHub 同期')}
 					{...props}
 				>
 					<Github size={15} aria-hidden={true} />
 					<span class="gh-label">{sync.link ? sync.link.repoName : 'GitHub'}</span>
 					{#if status}
-						<span class="gh-dot {status}" aria-label={syncStatusLabel[status]}></span>
+						<span class="gh-dot {status}" aria-label={t(syncStatusLabel[status])}></span>
 					{/if}
 				</button>
 			{/snippet}
 			<GitHubPanel {sync} {onPush} {onOpenLinkSettings} />
 		</Popover>
-		<IconButton icon={Type} label="フォント" tone="on-sky" onclick={onFonts} />
-		<button type="button" class="sky-btn" onclick={onExportPdf} disabled={exportingPdf} title="PDF を書き出す (Ctrl+Shift+E)">
+		<IconButton icon={Type} label={t('フォント')} tone="on-sky" onclick={onFonts} />
+		<button type="button" class="sky-btn" onclick={onExportPdf} disabled={exportingPdf} title={t('PDF を書き出す (Ctrl+Shift+E)')}>
 			{#if exportingPdf}<Loader size={14} class="spin" aria-hidden={true} />{:else}<FileDown size={14} aria-hidden={true} />{/if}
 			<span class="hide-sm">PDF</span>
 		</button>
 		<Button variant="primary" size="sm" icon={Share2} onclick={onShare}>
-			<span class="hide-sm">{project.publishedArtifact ? '共有中' : '共有'}</span>
+			<span class="hide-sm">{project.publishedArtifact ? t('共有中') : t('共有')}</span>
 		</Button>
+		<HeaderControls />
 		<AccountMenu />
 	</div>
 </header>

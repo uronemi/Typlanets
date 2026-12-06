@@ -1,3 +1,4 @@
+import { t } from '#lib/ui/i18n.svelte.ts';
 /**
  * typst.ts が出力する 1 枚の SVG（全ページ入り）を、ページごとの独立した SVG に分割する。
  * 公開リンク（各ページを <img> で表示）用。ブラウザ（DOMParser）でのみ動作する。
@@ -67,7 +68,7 @@ export function extractPagesFromTypstSvg(rawSvg: string): string[] {
   }
 
   if (topLevelSvgs.length === 0) {
-    throw new Error('コンパイル結果に有効な SVG が含まれていません。');
+    throw new Error(t('コンパイル結果に有効な SVG が含まれていません。'));
   }
 
   // すでにページごとに独立したトップレベル <svg> が複数ある場合

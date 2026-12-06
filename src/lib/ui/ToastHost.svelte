@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/ui/i18n.svelte.ts';
 	import { CircleCheck, CircleAlert, Info, X } from '@lucide/svelte';
 	import { toast } from './toast.svelte';
 
@@ -10,7 +11,7 @@
 		{@const Icon = icons[item.tone]}
 		<div class="toast {item.tone}" role={item.tone === 'error' ? 'alert' : 'status'}>
 			<Icon size={16} aria-hidden={true} />
-			<span class="msg">{item.message}</span>
+			<span class="msg">{t(item.message)}</span>
 			{#if item.action}
 				{#if item.action.href}
 					<a class="action" href={item.action.href} target="_blank" rel="noopener noreferrer">
@@ -29,7 +30,7 @@
 					</button>
 				{/if}
 			{/if}
-			<button type="button" class="close" aria-label="閉じる" onclick={() => toast.dismiss(item.id)}>
+			<button type="button" class="close" aria-label={t('閉じる')} onclick={() => toast.dismiss(item.id)}>
 				<X size={14} aria-hidden={true} />
 			</button>
 		</div>

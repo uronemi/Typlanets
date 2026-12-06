@@ -1,3 +1,4 @@
+import { t } from '#lib/ui/i18n.svelte.ts';
 import { projectRepo, type ProjectFile } from '../storage';
 import { isTextPath, mimeTypeOf } from '../fileTypes';
 import { normalizeProjectPath } from '../paths';
@@ -22,7 +23,7 @@ export async function fetchAndCreateProjectFromGitHub(params: {
 	const res = await fetch(`/api/github/import?${search.toString()}`);
 	if (!res.ok || !res.body) {
 		const errBody = (await res.json().catch(() => null)) as { message?: string } | null;
-		throw new Error(errBody?.message || `インポートに失敗しました (HTTP ${res.status})`);
+		throw new Error(errBody?.message || t`インポートに失敗しました (HTTP ${res.status})`);
 	}
 
 	const repoName = res.headers.get('X-Import-Repo') ?? 'GitHub project';
@@ -38,7 +39,7 @@ export async function fetchAndCreateProjectFromGitHub(params: {
 
 	if (entries.length === 0) {
 		throw new Error(
-			subpath ? `指定パス "${subpath}" にファイルが見つかりません。` : 'リポジトリ内にファイルがありません。'
+			subpath ? t`指定パス "${subpath}" にファイルが見つかりません。` : t('リポジトリ内にファイルがありません。')
 		);
 	}
 

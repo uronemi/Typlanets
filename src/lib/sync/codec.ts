@@ -1,3 +1,4 @@
+import { t } from '#lib/ui/i18n.svelte.ts';
 /**
  * 同期でサーバーに置くデータの形式。zip の中に item.json と、バイナリの本体（b/0, b/1, …）を入れる。
  * バックアップ用の projectZip と違い、隠しファイルや時刻も含めてそのまま戻せる。
@@ -14,7 +15,7 @@ const ITEM = 'item.json';
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-const broken = () => new Error('同期データの形式が正しくありません。');
+const broken = () => new Error(t('同期データの形式が正しくありません。'));
 
 function pack(build: (file: (f: ProjectFile) => unknown) => unknown): Uint8Array {
 	const out: Zippable = {};

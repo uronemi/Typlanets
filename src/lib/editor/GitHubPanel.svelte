@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/ui/i18n.svelte.ts';
 	import {
 		ExternalLink,
 		GitBranch,
@@ -34,12 +35,12 @@
 	const status = $derived(sync.displayStatus);
 
 	function formatTime(iso: string | null): string {
-		if (!iso) return '未同期';
+		if (!iso) return t('未同期');
 		const d = new Date(iso);
 		const diff = (Date.now() - d.getTime()) / 1000;
-		if (diff < 60) return 'たった今';
-		if (diff < 3600) return `${Math.floor(diff / 60)} 分前`;
-		if (diff < 86400) return `${Math.floor(diff / 3600)} 時間前`;
+		if (diff < 60) return t('たった今');
+		if (diff < 3600) return t`${Math.floor(diff / 60)} 分前`;
+		if (diff < 86400) return t`${Math.floor(diff / 3600)} 時間前`;
 		return d.toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 	}
 
@@ -48,7 +49,7 @@
 		try {
 			await sync.setAutoPushMode(mode);
 		} catch (err) {
-			toast.error(err instanceof Error ? err.message : '自動 Push の設定を保存できませんでした。');
+			toast.error(err instanceof Error ? err.message : t('自動 Push の設定を保存できませんでした。'));
 		}
 	}
 </script>
@@ -58,20 +59,20 @@
 		<div class="intro">
 			<Github size={20} aria-hidden={true} />
 			<div>
-				<p class="title">GitHub と同期</p>
-				<p class="muted">サインインすると GitHub に Push できます。</p>
+				<p class="title">{t('GitHub と同期')}</p>
+				<p class="muted">{t('サインインすると GitHub に Push できます。')}</p>
 			</div>
 		</div>
-		<Button variant="primary" block icon={Github} href={session.loginUrl()}>GitHub でサインイン</Button>
+		<Button variant="primary" block icon={Github} href={session.loginUrl()}>{t('GitHub でサインイン')}</Button>
 	{:else if !link}
 		<div class="intro">
 			<Github size={20} aria-hidden={true} />
 			<div>
-				<p class="title">リポジトリに紐づけられていません</p>
-				<p class="muted">リポジトリを紐づけると Push できます。</p>
+				<p class="title">{t('リポジトリに紐づけられていません')}</p>
+				<p class="muted">{t('リポジトリを紐づけると Push できます。')}</p>
 			</div>
 		</div>
-		<Button variant="primary" block onclick={onOpenLinkSettings}>リポジトリに紐づける</Button>
+		<Button variant="primary" block onclick={onOpenLinkSettings}>{t('リポジトリに紐づける')}</Button>
 	{:else}
 		<div class="repo">
 			<a class="repo-name" href={repoUrl(link)} target="_blank" rel="noopener noreferrer">
@@ -87,9 +88,9 @@
 
 		<div class="status-row">
 			{#if status}
-				<Badge tone={syncStatusTone[status]} dot>{syncStatusLabel[status]}</Badge>
+				<Badge tone={syncStatusTone[status]} dot>{t(syncStatusLabel[status])}</Badge>
 			{/if}
-			<span class="subtle">最終 Push: {formatTime(link.lastSyncedAt)}</span>
+			<span class="subtle">{t`最終 Push: ${formatTime(link.lastSyncedAt)}`}</span>
 		</div>
 
 		{#if sync.error}
@@ -97,7 +98,7 @@
 		{/if}
 
 		{#if !session.state.connected}
-			<Banner tone="warning">GitHub の認可が切れています。サインインし直してください。</Banner>
+			<Banner tone="warning">{t('GitHub の認可が切れています。サインインし直してください。')}</Banner>
 		{/if}
 
 		<form
@@ -108,11 +109,11 @@
 			}}
 		>
 			<label class="field">
-				<span class="field-label">コミットメッセージ</span>
+				<span class="field-label">{t('コミットメッセージ')}</span>
 				<input
 					class="input"
 					bind:value={sync.commitMessage}
-					placeholder="省略時: Update（プロジェクト名）"
+					placeholder={t('省略時: Update（プロジェクト名）')}
 					disabled={sync.pushing}
 				/>
 			</label>
@@ -124,20 +125,20 @@
 				loading={sync.pushing}
 				disabled={!session.state.connected}
 			>
-				{sync.pushing ? 'Push 中…' : sync.hasLocalChanges ? '変更を Push' : 'Push'}
+				{sync.pushing ? t('Push 中…') : sync.hasLocalChanges ? t('変更を Push') : 'Push'}
 			</Button>
 		</form>
 
 		<label class="field">
-			<span class="field-label">自動 Push（エディタを閉じるとき）</span>
+			<span class="field-label">{t('自動 Push（エディタを閉じるとき）')}</span>
 			<select class="select" value={link.autoPushMode} onchange={changeAutoPush} disabled={sync.updatingSettings || sync.pushing}>
-				<option value="inherit">既定に従う（{session.state.defaultAutoPush ? 'オン' : 'オフ'}）</option>
-				<option value="enabled">オン</option>
-				<option value="disabled">オフ</option>
+				<option value="inherit">{t`既定に従う（${session.state.defaultAutoPush ? t('オン') : t('オフ')}）`}</option>
+				<option value="enabled">{t('オン')}</option>
+				<option value="disabled">{t('オフ')}</option>
 			</select>
 		</label>
 
-		<Button variant="ghost" size="sm" icon={Settings2} onclick={onOpenLinkSettings}>紐づけ先を変更</Button>
+		<Button variant="ghost" size="sm" icon={Settings2} onclick={onOpenLinkSettings}>{t('紐づけ先を変更')}</Button>
 	{/if}
 </div>
 

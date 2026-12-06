@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/ui/i18n.svelte.ts';
 	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -60,9 +61,9 @@
 
 	const INTRO_KEY = 'typlanets-intro-dismissed';
 
-	const TITLE = 'Typlanets - ブラウザで使える Typst エディタ';
+	const TITLE = $derived(t('Typlanets - ブラウザで使える Typst エディタ'));
 	const DESCRIPTION =
-		'Typlanets は、Typst のドキュメントとスライドをブラウザだけで書けるエディタです。インストールもアカウント登録も不要。日本語フォントに対応し、オフラインでも編集できます。';
+		t('Typlanets は、Typst のドキュメントとスライドをブラウザだけで書けるエディタです。インストールもアカウント登録も不要。日本語フォントに対応し、オフラインでも編集できます。');
 	const jsonLd = (origin: string) =>
 		JSON.stringify([
 			{ '@context': 'https://schema.org', '@type': 'WebSite', name: 'Typlanets', url: `${origin}/`, inLanguage: 'ja' },
@@ -125,13 +126,13 @@
 	const shownFolders = (nodes: FolderNode<ProjectSummary>[]) => (searching ? nodes.filter((n) => n.total > 0) : nodes);
 	const ungrouped = $derived(visible.filter((p) => !p.projectFolder));
 
-	const AUTH_ERRORS: Record<string, string> = {
-		denied: 'GitHub でのサインインがキャンセルされました。',
-		invalid_state: 'サインインの検証に失敗しました。もう一度お試しください。',
-		token_exchange_failed: 'GitHub からの認証情報の取得に失敗しました。',
-		user_fetch_failed: 'GitHub のユーザー情報を取得できませんでした。',
-		failed: 'サインインに失敗しました。'
-	};
+	const AUTH_ERRORS = $derived<Record<string, string>>({
+		denied: t('GitHub でのサインインがキャンセルされました。'),
+		invalid_state: t('サインインの検証に失敗しました。もう一度お試しください。'),
+		token_exchange_failed: t('GitHub からの認証情報の取得に失敗しました。'),
+		user_fetch_failed: t('GitHub のユーザー情報を取得できませんでした。'),
+		failed: t('サインインに失敗しました。')
+	});
 
 	async function refresh() {
 		const list = (await projectRepo.listProjects()).map((p) => ({
@@ -213,7 +214,7 @@
 			// main.typ には既定フォントの指定だけを書く（すべて「指定しない」なら空）
 			const preamble = buildFontPreamble(preferences.defaultFonts);
 			const created = await projectRepo.createProject(
-				createName.trim() || '無題のプロジェクト',
+				createName.trim() || t('無題のプロジェクト'),
 				[{ path: 'main.typ', kind: 'text', content: preamble ? `${preamble}\n` : '', updatedAt: Date.now() }],
 				{
 					mode: createMode,
@@ -235,7 +236,7 @@
 		input.value = '';
 		if (!file) return;
 		const path = normalizeProjectPath(file.name) ?? 'main.typ';
-		const created = await projectRepo.createProject(file.name.replace(/\.typ$/i, '') || '読み込んだドキュメント', [
+		const created = await projectRepo.createProject(file.name.replace(/\.typ$/i, '') || t('読み込んだドキュメント'), [
 			{ path, kind: 'text', content: await file.text(), updatedAt: Date.now() }
 		]);
 		requestPersistence();
@@ -248,7 +249,7 @@
 		input.value = '';
 		if (list.length === 0) return;
 
-		let folderName = '読み込んだフォルダ';
+		let folderName = t('読み込んだフォルダ');
 		const files: ProjectFile[] = [];
 		for (const file of list) {
 			const rel = file.webkitRelativePath || file.name;
@@ -262,7 +263,7 @@
 			files.push(await browserFileToProjectFile(file, path));
 		}
 		if (files.length === 0) {
-			toast.error('読み込めるファイルがありませんでした。');
+			toast.error(t('読み込めるファイルがありませんでした。'));
 			return;
 		}
 		const created = await projectRepo.createProject(folderName, files);
@@ -281,7 +282,7 @@
 			importOpen = false;
 			await goto(`/editor/${id}`);
 		} catch (err) {
-			importError = err instanceof Error ? err.message : 'インポートに失敗しました。';
+			importError = err instanceof Error ? err.message : t('インポートに失敗しました。');
 		} finally {
 			importing = false;
 		}
@@ -313,10 +314,10 @@
 				await goto(`/editor/${created[0].id}`);
 			} else {
 				await refresh();
-				toast.success(`${created.length} 件のプロジェクトを読み込みました。`);
+				toast.success(t`${created.length} 件のプロジェクトを読み込みました。`);
 			}
 		} catch (err) {
-			toast.error(err instanceof Error ? err.message : 'zip を読み込めませんでした。');
+			toast.error(err instanceof Error ? err.message : t('zip を読み込めませんでした。'));
 		}
 	}
 
@@ -336,27 +337,27 @@
 			if (all.length === 0) return;
 			const date = new Date().toLocaleDateString('sv-SE'); // YYYY-MM-DD
 			downloadBytes(buildProjectsZip(all), `typlanets-backup-${date}.zip`, 'application/zip');
-			toast.success(`${all.length} 件のプロジェクトを書き出しました。`);
+			toast.success(t`${all.length} 件のプロジェクトを書き出しました。`);
 		} catch (err) {
-			toast.error(err instanceof Error ? err.message : '書き出しに失敗しました。');
+			toast.error(err instanceof Error ? err.message : t('書き出しに失敗しました。'));
 		} finally {
 			exportingAll = false;
 		}
 	}
 
-	const createMenu: MenuItem[] = [
-		{ label: 'ドキュメント', icon: FileText, onSelect: () => openCreate('pdf') },
-		{ label: 'スライド', icon: Presentation, onSelect: () => openCreate('slide') },
+	const createMenu = $derived<MenuItem[]>([
+		{ label: t('ドキュメント'), icon: FileText, onSelect: () => openCreate('pdf') },
+		{ label: t('スライド'), icon: Presentation, onSelect: () => openCreate('slide') },
 		{ separator: true },
-		{ label: 'フォルダ', icon: FolderPlus, onSelect: () => newFolder() }
-	];
+		{ label: t('フォルダ'), icon: FolderPlus, onSelect: () => newFolder() }
+	]);
 
-	const importMenu: MenuItem[] = [
-		{ label: '.typ ファイルを開く', icon: FileUp, onSelect: () => fileInput?.click() },
-		{ label: 'フォルダを開く', icon: FolderUp, onSelect: () => folderInput?.click() },
-		{ label: 'zip から読み込む', icon: FileArchive, onSelect: () => zipInput?.click() },
+	const importMenu = $derived<MenuItem[]>([
+		{ label: t('.typ ファイルを開く'), icon: FileUp, onSelect: () => fileInput?.click() },
+		{ label: t('フォルダを開く'), icon: FolderUp, onSelect: () => folderInput?.click() },
+		{ label: t('zip から読み込む'), icon: FileArchive, onSelect: () => zipInput?.click() },
 		{
-			label: 'GitHub リポジトリから',
+			label: t('GitHub リポジトリから'),
 			icon: Github,
 			onSelect: () => {
 				importUrl = '';
@@ -364,29 +365,29 @@
 				importOpen = true;
 			}
 		}
-	];
+	]);
 
 	/* ---------------- フォルダ ---------------- */
 
 	function validateFolder({ parent = '', current }: { parent?: string; current?: string } = {}) {
 		return (raw: string) => {
 			const name = normalizeFolderPath(raw);
-			if (!name) return '名前を入力してください。';
-			if (name.split('/').some((part) => part.length > 100)) return '100 文字以内で入力してください。';
+			if (!name) return t('名前を入力してください。');
+			if (name.split('/').some((part) => part.length > 100)) return t('100 文字以内で入力してください。');
 			const path = parent ? `${parent}/${name}` : name;
 			if (path === current) return null;
-			if (current && isInside(path, current)) return 'フォルダを自分自身の中には移動できません。';
-			if (projectFolders.list.includes(path)) return '同じ名前のフォルダがすでにあります。';
+			if (current && isInside(path, current)) return t('フォルダを自分自身の中には移動できません。');
+			if (projectFolders.list.includes(path)) return t('同じ名前のフォルダがすでにあります。');
 			return null;
 		};
 	}
 
 	async function newFolder(parent = '') {
 		const name = await dialogs.prompt({
-			title: '新しいフォルダ',
-			message: parent ? `「${parent}」の中に作成します。` : 'プロジェクトを整理するためのフォルダです。',
-			label: 'フォルダ名',
-			confirmLabel: '作成',
+			title: t('新しいフォルダ'),
+			message: parent ? t`「${parent}」の中に作成します。` : t('プロジェクトを整理するためのフォルダです。'),
+			label: t('フォルダ名'),
+			confirmLabel: t('作成'),
 			validate: validateFolder({ parent })
 		});
 		const path = normalizeFolderPath(`${parent}/${name ?? ''}`);
@@ -397,11 +398,11 @@
 
 	async function renameFolder(from: string) {
 		const raw = await dialogs.prompt({
-			title: 'フォルダの名前を変更',
-			label: 'フォルダ名（「/」で場所も変更できます）',
+			title: t('フォルダの名前を変更'),
+			label: t('フォルダ名（「/」で場所も変更できます）'),
 			defaultValue: from,
 			selectRange: [from.length - basename(from).length, from.length],
-			confirmLabel: '変更',
+			confirmLabel: t('変更'),
 			validate: validateFolder({ current: from })
 		});
 		const to = normalizeFolderPath(raw ?? '');
@@ -415,11 +416,11 @@
 		const count = projects.filter((p) => p.projectFolder && isInside(p.projectFolder, path)).length;
 		const hasChildren = projectFolders.list.some((f) => f !== path && isInside(f, path));
 		const parent = liftOut(path, path);
-		const contents = [count > 0 && `${count} 件のプロジェクト`, hasChildren && 'サブフォルダ'].filter(Boolean).join('と');
+		const contents = [count > 0 && t`${count} 件のプロジェクト`, hasChildren && t('サブフォルダ')].filter(Boolean).join(t('と'));
 		const ok = await dialogs.confirm({
-			title: `フォルダ「${basename(path)}」を削除しますか？`,
-			message: contents ? `中の${contents}は削除されず、${parent ? `「${parent}」` : 'フォルダの外'}に移ります。` : '空のフォルダです。',
-			confirmLabel: '削除',
+			title: t`フォルダ「${basename(path)}」を削除しますか？`,
+			message: contents ? t`中の${contents}は削除されず、${parent ? t`「${parent}」` : t('フォルダの外')}に移ります。` : t('空のフォルダです。'),
+			confirmLabel: t('削除'),
 			danger: true
 		});
 		if (!ok) return;
@@ -454,11 +455,11 @@
 
 	function folderMenu(name: string): MenuItem[] {
 		return [
-			{ label: 'このフォルダに新規プロジェクト', icon: Plus, onSelect: () => openCreate('pdf', name) },
-			{ label: 'このフォルダにフォルダを作成', icon: FolderPlus, onSelect: () => newFolder(name) },
-			{ label: '名前を変更', icon: Pencil, onSelect: () => renameFolder(name) },
+			{ label: t('このフォルダに新規プロジェクト'), icon: Plus, onSelect: () => openCreate('pdf', name) },
+			{ label: t('このフォルダにフォルダを作成'), icon: FolderPlus, onSelect: () => newFolder(name) },
+			{ label: t('名前を変更'), icon: Pencil, onSelect: () => renameFolder(name) },
 			{ separator: true },
-			{ label: '削除', icon: Trash2, danger: true, onSelect: () => removeFolder(name) }
+			{ label: t('削除'), icon: Trash2, danger: true, onSelect: () => removeFolder(name) }
 		];
 	}
 
@@ -491,11 +492,11 @@
 
 	async function rename(p: ProjectSummary) {
 		const next = await dialogs.prompt({
-			title: 'プロジェクト名を変更',
-			label: 'プロジェクト名',
+			title: t('プロジェクト名を変更'),
+			label: t('プロジェクト名'),
 			defaultValue: p.name,
-			confirmLabel: '変更',
-			validate: (v) => (v.trim() ? null : '名前を入力してください。')
+			confirmLabel: t('変更'),
+			validate: (v) => (v.trim() ? null : t('名前を入力してください。'))
 		});
 		if (next === null || next.trim() === p.name) return;
 		await projectRepo.renameProject(p.id, next);
@@ -504,9 +505,9 @@
 
 	async function remove(p: ProjectSummary) {
 		const ok = await dialogs.confirm({
-			title: `「${p.name}」を削除しますか？`,
-			message: `${sync.active ? '同期している他の端末からも削除されます。' : ''}取り消せません。GitHub リポジトリと公開中のリンクは残ります。`,
-			confirmLabel: '削除',
+			title: t`「${p.name}」を削除しますか？`,
+			message: t`${sync.active ? t('同期している他の端末からも削除されます。') : ''}取り消せません。GitHub リポジトリと公開中のリンクは残ります。`,
+			confirmLabel: t('削除'),
 			danger: true
 		});
 		if (!ok) return;
@@ -518,7 +519,7 @@
 			links = next;
 		}
 		await refresh();
-		toast.info(`「${p.name}」を削除しました。`);
+		toast.info(t`「${p.name}」を削除しました。`);
 	}
 
 	async function push(p: ProjectSummary, force = false) {
@@ -540,8 +541,8 @@
 			}
 			if (outcome.link) links = { ...links, [p.id]: outcome.link };
 			toast.success(
-				outcome.kind === 'no_changes' ? 'リモートと差分はありませんでした。' : `「${p.name}」を Push しました。`,
-				outcome.commitUrl ? { action: { label: 'コミットを見る', href: outcome.commitUrl } } : undefined
+				outcome.kind === 'no_changes' ? 'リモートと差分はありませんでした。' : t`「${p.name}」を Push しました。`,
+				outcome.commitUrl ? { action: { label: t('コミットを見る'), href: outcome.commitUrl } } : undefined
 			);
 		} finally {
 			pushingId = null;
@@ -551,12 +552,12 @@
 	function menuFor(p: ProjectSummary): MenuItem[] {
 		const link = links[p.id];
 		const items: MenuItem[] = [
-			{ label: '名前を変更', icon: Pencil, onSelect: () => rename(p) },
-			{ label: 'zip で書き出し', icon: Download, onSelect: () => exportZip(p) }
+			{ label: t('名前を変更'), icon: Pencil, onSelect: () => rename(p) },
+			{ label: t('zip で書き出し'), icon: Download, onSelect: () => exportZip(p) }
 		];
 		if (projectFolders.list.length > 0) {
 			items.push({
-				label: 'フォルダに移動',
+				label: t('フォルダに移動'),
 				icon: FolderInput,
 				onSelect: () => {
 					moveTarget = p.projectFolder ?? '';
@@ -565,23 +566,23 @@
 			});
 		}
 		if (session.state.authenticated) {
-			if (link) items.push({ label: 'GitHub に Push', icon: Upload, onSelect: () => push(p) });
+			if (link) items.push({ label: t('GitHub に Push'), icon: Upload, onSelect: () => push(p) });
 			items.push({
-				label: link ? 'GitHub 連携の設定' : 'GitHub リポジトリに紐づける',
+				label: link ? 'GitHub 連携の設定' : t('GitHub リポジトリに紐づける'),
 				icon: link ? Settings2 : Github,
 				onSelect: () => (linkingProject = p)
 			});
 		}
-		items.push({ separator: true }, { label: '削除', icon: Trash2, danger: true, onSelect: () => remove(p) });
+		items.push({ separator: true }, { label: t('削除'), icon: Trash2, danger: true, onSelect: () => remove(p) });
 		return items;
 	}
 
 	function relativeTime(ts: number): string {
 		const diff = (Date.now() - ts) / 1000;
-		if (diff < 60) return 'たった今';
-		if (diff < 3600) return `${Math.floor(diff / 60)} 分前`;
-		if (diff < 86400) return `${Math.floor(diff / 3600)} 時間前`;
-		if (diff < 86400 * 7) return `${Math.floor(diff / 86400)} 日前`;
+		if (diff < 60) return t('たった今');
+		if (diff < 3600) return t`${Math.floor(diff / 60)} 分前`;
+		if (diff < 86400) return t`${Math.floor(diff / 3600)} 時間前`;
+		if (diff < 86400 * 7) return t`${Math.floor(diff / 86400)} 日前`;
 		return new Date(ts).toLocaleDateString('ja-JP', { year: 'numeric', month: 'short', day: 'numeric' });
 	}
 </script>
@@ -616,16 +617,16 @@
 	>
 		<a class="row-link" href="/editor/{p.id}">
 			<span class="type-icon" class:slide={p.mode === 'slide'}>
-				{#if p.mode === 'slide'}<Presentation size={16} aria-label="スライド" />{:else}<FileText size={16} aria-label="ドキュメント" />{/if}
+				{#if p.mode === 'slide'}<Presentation size={16} aria-label={t('スライド')} />{:else}<FileText size={16} aria-label={t('ドキュメント')} />{/if}
 			</span>
 			<span class="row-main">
 				<span class="row-name">{p.name}</span>
 				<span class="row-meta">
-					{p.mode === 'slide' ? 'スライド' : 'ドキュメント'} · {p.fileCount} ファイル
+					{p.mode === 'slide' ? t('スライド') : t('ドキュメント')} · {t`${p.fileCount} ファイル`}
 					{#if link}
 						<span class="repo" title="{link.owner}/{link.repoName} ({link.branch})">
 							<Github size={11} aria-hidden={true} />{link.repoName}
-							{#if status}<span class="dot {status}" title={syncStatusLabel[status]}></span>{/if}
+							{#if status}<span class="dot {status}" title={t(syncStatusLabel[status])}></span>{/if}
 						</span>
 					{/if}
 				</span>
@@ -645,7 +646,7 @@
 					Push
 				</Button>
 			{/if}
-			<Menu items={menuFor(p)} label="{p.name} の操作">
+			<Menu items={menuFor(p)} label={t`${p.name} の操作`}>
 				{#snippet trigger(props)}
 					<button type="button" class="row-menu" {...props}><Ellipsis size={16} aria-hidden={true} /></button>
 				{/snippet}
@@ -676,7 +677,7 @@
 				<span class="folder-count">{node.total}</span>
 			</button>
 			<div class="row-actions">
-				<Menu items={folderMenu(node.path)} label="フォルダ {node.path} の操作">
+				<Menu items={folderMenu(node.path)} label={t`フォルダ ${node.path} の操作`}>
 					{#snippet trigger(props)}
 						<button type="button" class="row-menu" {...props}><Ellipsis size={16} aria-hidden={true} /></button>
 					{/snippet}
@@ -692,7 +693,7 @@
 					{@render projectRow(p)}
 				{/each}
 				{#if node.items.length === 0 && node.children.length === 0}
-					<li class="folder-empty">空のフォルダです。プロジェクトをここにドラッグして移動できます。</li>
+					<li class="folder-empty">{t('空のフォルダです。プロジェクトをここにドラッグして移動できます。')}</li>
 				{/if}
 			</ul>
 		{/if}
@@ -705,77 +706,77 @@
 	{/if}
 
 	{#if session.loaded && !session.state.authenticated && !introDismissed}
-		<section class="intro" aria-label="はじめに">
+		<section class="intro" aria-label={t('はじめに')}>
 			<div class="intro-text">
-				<h2>ブラウザだけで Typst を書く</h2>
+				<h2>{t('ブラウザだけで Typst を書く')}</h2>
 				<p>
-					プロジェクトはこのブラウザに保存されます。サインインすると端末間の同期、GitHub への Push、リンク共有が使えます。
+					{t('プロジェクトはこのブラウザに保存されます。サインインすると端末間の同期、GitHub への Push、リンク共有が使えます。')}
 				</p>
 			</div>
 			<div class="intro-actions">
-				<a class="intro-signin" href={session.loginUrl('/')}><Github size={15} aria-hidden={true} />GitHub でサインイン</a>
-				<button type="button" class="intro-dismiss" onclick={dismissIntro}>閉じる</button>
+				<a class="intro-signin" href={session.loginUrl('/')}><Github size={15} aria-hidden={true} />{t('GitHub でサインイン')}</a>
+				<button type="button" class="intro-dismiss" onclick={dismissIntro}>{t('閉じる')}</button>
 			</div>
 		</section>
 	{/if}
 
 	<div class="head">
-		<h1>プロジェクト</h1>
+		<h1>{t('プロジェクト')}</h1>
 		<div class="head-actions">
 			{#if projects.length > 0}
 				<IconButton
 					icon={Download}
-					label="すべてのプロジェクトを zip で書き出す（バックアップ）"
+					label={t('すべてのプロジェクトを zip で書き出す（バックアップ）')}
 					onclick={exportAll}
 					disabled={exportingAll}
 				/>
 			{/if}
-			<Menu items={importMenu} label="読み込む">
+			<Menu items={importMenu} label={t('読み込む')}>
 				{#snippet trigger(props)}
 					<button type="button" class="import-btn" {...props}>
-						<FileUp size={15} aria-hidden={true} />読み込む<ChevronDown size={14} aria-hidden={true} />
+						<FileUp size={15} aria-hidden={true} />{t('読み込む')}<ChevronDown size={14} aria-hidden={true} />
 					</button>
 				{/snippet}
 			</Menu>
-			<Menu items={createMenu} label="新規作成">
+			<Menu items={createMenu} label={t('新規作成')}>
 				{#snippet trigger(props)}
-					<Button variant="primary" icon={Plus} iconRight={ChevronDown} {...props}>新規作成</Button>
+					<Button variant="primary" icon={Plus} iconRight={ChevronDown} {...props}>{t('新規作成')}</Button>
 				{/snippet}
 			</Menu>
 		</div>
 	</div>
 
 	{#if loading}
-		<div class="state"><Spinner /> 読み込み中…</div>
+		<div class="state"><Spinner /> {t('読み込み中…')}</div>
 	{:else if projects.length === 0 && projectFolders.list.length === 0}
 		<div class="empty">
 			<div class="empty-mark" aria-hidden="true">
 				<Logo size={64} wordmark={false} />
 			</div>
-			<h2>最初のプロジェクトを作りましょう</h2>
-			<p class="muted">ドキュメントでもスライドでも、すぐに書き始められます。</p>
+			<h2>{t('最初のプロジェクトを作りましょう')}</h2>
+			<p class="muted">{t('ドキュメントでもスライドでも、すぐに書き始められます。')}</p>
 			<div class="empty-actions">
-				<Button variant="primary" icon={Plus} onclick={() => openCreate()}>新規プロジェクト</Button>
-				<Button icon={FileUp} onclick={() => fileInput?.click()}>.typ ファイルを開く</Button>
+				<Button variant="primary" icon={Plus} onclick={() => openCreate()}>{t('新規プロジェクト')}</Button>
+				<Button icon={FileUp} onclick={() => fileInput?.click()}>{t('.typ ファイルを開く')}</Button>
 			</div>
 		</div>
 	{:else}
 		<div class="toolbar">
 			<div class="search">
 				<Search size={14} aria-hidden={true} />
-				<input class="input" type="search" placeholder="プロジェクトを検索" aria-label="プロジェクトを検索" bind:value={query} />
+				<input class="input" type="search" placeholder={t('プロジェクトを検索')} aria-label={t('プロジェクトを検索')} bind:value={query} />
 			</div>
 			<label class="sort">
 				<ArrowDownUp size={14} aria-hidden={true} />
-				<select class="select" bind:value={sort} aria-label="並び順">
-					<option value="updated">更新日順</option>
-					<option value="name">名前順</option>
+				<select class="select" bind:value={sort} aria-label={t('並び順')}>
+					<option value="updated">{t('更新日順')}</option>
+					<option value="name">{t('名前順')}</option>
 				</select>
 			</label>
 		</div>
 
 		{#if searching && visible.length === 0}
-			<p class="state">「{query}」に一致するプロジェクトはありません。</p>
+			<p class="state">{t`「${query}」に一致するプロジェクトはありません。`}</p>
 		{:else}
 			<ul
 				class="list"
@@ -794,7 +795,7 @@
 
 		{#if !session.state.authenticated && session.loaded}
 			<p class="footnote">
-				ブラウザのデータを消去するとプロジェクトも消えます。大切なものは GitHub に Push しておいてください。
+				{t('ブラウザのデータを消去するとプロジェクトも消えます。大切なものは GitHub に Push しておいてください。')}
 			</p>
 		{/if}
 	{/if}
@@ -802,88 +803,88 @@
 	{#if session.state.authenticated}
 		<p class="footnote" role="status">
 			{#if sync.error}
-				<span class="sync-error">同期エラー: {sync.error}</span>
+				<span class="sync-error">{t`同期エラー: ${sync.error}`}</span>
 			{:else if sync.running}
-				同期中…
+				{t('同期中…')}
 			{:else if sync.enabled === false}
-				この端末の同期はオフです。
+				{t('この端末の同期はオフです。')}
 			{:else if sync.active}
-				他の端末と同期しています。
+				{t('他の端末と同期しています。')}
 			{/if}
-			<a href="/settings#sync">同期の設定</a>
+			<a href="/settings#sync">{t('同期の設定')}</a>
 		</p>
 	{/if}
 </div>
 
 {#snippet folderSelect(value: string, onChange: (value: string) => void)}
 	<select class="select" {value} onchange={(e) => onChange(e.currentTarget.value)}>
-		<option value="">なし</option>
+		<option value="">{t('なし')}</option>
 		{#each projectFolders.list as name (name)}
 			<option value={name}>{name}</option>
 		{/each}
 	</select>
 {/snippet}
 
-<Modal open={moving !== null} title="フォルダに移動" description={moving?.name} onClose={() => (moving = null)}>
+<Modal open={moving !== null} title={t('フォルダに移動')} description={moving?.name} onClose={() => (moving = null)}>
 	<form id="move-form" class="form" onsubmit={submitMove}>
 		<label class="field">
-			<span class="field-label">移動先</span>
+			<span class="field-label">{t('移動先')}</span>
 			{@render folderSelect(moveTarget, (v) => (moveTarget = v))}
 		</label>
 	</form>
 	{#snippet footer()}
-		<Button onclick={() => (moving = null)}>キャンセル</Button>
-		<Button variant="primary" type="submit" form="move-form">移動</Button>
+		<Button onclick={() => (moving = null)}>{t('キャンセル')}</Button>
+		<Button variant="primary" type="submit" form="move-form">{t('移動')}</Button>
 	{/snippet}
 </Modal>
 
-<Modal open={createOpen} title="新規プロジェクト" onClose={() => (createOpen = false)}>
+<Modal open={createOpen} title={t('新規プロジェクト')} onClose={() => (createOpen = false)}>
 	<form id="create-form" class="form" onsubmit={create}>
 		<label class="field">
-			<span class="field-label">プロジェクト名</span>
+			<span class="field-label">{t('プロジェクト名')}</span>
 			<!-- svelte-ignore a11y_autofocus -->
-			<input class="input" bind:value={createName} placeholder="無題のプロジェクト" autofocus />
+			<input class="input" bind:value={createName} placeholder={t('無題のプロジェクト')} autofocus />
 		</label>
 		<div class="field">
-			<span class="field-label">種類</span>
+			<span class="field-label">{t('種類')}</span>
 			<SegmentedControl
-				label="プロジェクトの種類"
+				label={t('プロジェクトの種類')}
 				value={createMode}
 				onChange={(mode) => (createMode = mode)}
 				options={[
-					{ value: 'pdf', label: 'ドキュメント', icon: FileText },
-					{ value: 'slide', label: 'スライド', icon: Presentation }
+					{ value: 'pdf', label: t('ドキュメント'), icon: FileText },
+					{ value: 'slide', label: t('スライド'), icon: Presentation }
 				]}
 			/>
 			<span class="field-hint">
-				{createMode === 'slide' ? 'スライドをカード形式で編集できます。' : 'レポートや論文などのドキュメントです。'}
-				あとから切り替えることもできます。
+				{createMode === 'slide' ? t('スライドをカード形式で編集できます。') : t('レポートや論文などのドキュメントです。')}
+				{t('あとから切り替えることもできます。')}
 			</span>
 		</div>
 		{#if projectFolders.list.length > 0}
 			<label class="field">
-				<span class="field-label">フォルダ</span>
+				<span class="field-label">{t('フォルダ')}</span>
 				{@render folderSelect(createFolder, (v) => (createFolder = v))}
 			</label>
 		{/if}
 	</form>
 	{#snippet footer()}
-		<Button onclick={() => (createOpen = false)}>キャンセル</Button>
-		<Button variant="primary" type="submit" form="create-form" loading={creating}>作成</Button>
+		<Button onclick={() => (createOpen = false)}>{t('キャンセル')}</Button>
+		<Button variant="primary" type="submit" form="create-form" loading={creating}>{t('作成')}</Button>
 	{/snippet}
 </Modal>
 
 <Modal
 	open={importOpen}
-	title="GitHub リポジトリから読み込む"
-	description="公開リポジトリの URL または owner/repo"
+	title={t('GitHub リポジトリから読み込む')}
+	description={t('公開リポジトリの URL または owner/repo')}
 	dismissible={!importing}
 	onClose={() => (importOpen = false)}
 >
 	<form id="import-form" class="form" onsubmit={importFromGitHub}>
 		{#if importError}<Banner tone="danger">{importError}</Banner>{/if}
 		<label class="field">
-			<span class="field-label">リポジトリ</span>
+			<span class="field-label">{t('リポジトリ')}</span>
 			<!-- svelte-ignore a11y_autofocus -->
 			<input
 				class="input mono"
@@ -893,16 +894,17 @@
 				autofocus
 			/>
 			<span class="field-hint">
-				ブランチやフォルダを含む URL も使えます。{session.state.authenticated
-					? '連携中のアカウントで見られる非公開リポジトリも読み込めます。'
-					: '非公開リポジトリを読み込むにはサインインしてください。'}
+				{t('ブランチやフォルダを含む URL も使えます。')}
+				{session.state.authenticated
+					? t('連携中のアカウントで見られる非公開リポジトリも読み込めます。')
+					: t('非公開リポジトリを読み込むにはサインインしてください。')}
 			</span>
 		</label>
 	</form>
 	{#snippet footer()}
-		<Button onclick={() => (importOpen = false)} disabled={importing}>キャンセル</Button>
+		<Button onclick={() => (importOpen = false)} disabled={importing}>{t('キャンセル')}</Button>
 		<Button variant="primary" type="submit" form="import-form" loading={importing} disabled={!importUrl.trim()}>
-			読み込む
+			{t('読み込む')}
 		</Button>
 	{/snippet}
 </Modal>

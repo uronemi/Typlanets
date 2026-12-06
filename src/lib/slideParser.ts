@@ -394,31 +394,78 @@ export function normalizeDeck(deck: ParsedDeck): ParsedDeck {
 export function createEmptySlideCard(
   dialect: 'pagebreak' | 'slide-call',
   slideNumber: number,
-  isFirstCard: boolean
+  isFirstCard: boolean,
+  /** 初期テキスト（省略時は日本語）。UI の言語に合わせたい呼び出し側が渡す */
+  text: { title: string; body: string } = { title: `スライド ${slideNumber}`, body: 'ここに内容を入力' }
 ): SlideCard {
   if (dialect === 'slide-call') {
     return {
       id: nextCardId(),
       kind: 'slide',
-      content: `#slide[\n  = スライド ${slideNumber}\n\n  ここに内容を入力\n]`,
+      content: `#slide[\n  = ${text.title}\n\n  ${text.body}\n]`,
       leadingDelimiter: isFirstCard ? '' : '\n\n'
     };
   }
   return {
     id: nextCardId(),
     kind: 'slide',
-    content: `= スライド ${slideNumber}\n\nここに内容を入力`,
+    content: `= ${text.title}\n\n${text.body}`,
     leadingDelimiter: isFirstCard ? '' : '\n\n#pagebreak()\n\n'
   };
+}
+
+const NAME_RE = /[ \t]*\/\/[ \t]*@name:[ \t]*(.*?)[ \t]*$/;
+
+/**
+ * ユーザーが付けたスライド名を返す（なければ null）。
+ * 名前はソースに残るコメント `// @name: 名前` として持つ（GitHub 同期・コード表示でもそのまま残る）。
+ * - pagebreak 方言: カード先頭の行
+ * - slide-call 方言: カード末尾の行（`#slide[...]` の閉じ括弧の後ろ）
+ */
+export function getCardName(card: SlideCard, dialect: ParsedDeck['dialect']): string | null {
+  if (card.kind !== 'slide') return null;
+  const lines = card.content.split('\n');
+  const line = dialect === 'slide-call' ? lines[lines.length - 1] : lines[0];
+  const m = line.match(NAME_RE);
+  return m && m[1] !== '' ? m[1] : null;
+}
+
+/** スライド名を設定する（空文字で解除）。改行は空白に置き換える */
+export function setCardName(card: SlideCard, dialect: ParsedDeck['dialect'], name: string): SlideCard {
+  if (card.kind !== 'slide') return card;
+  const clean = name.replace(/\s+/g, ' ').trim();
+  const lines = card.content.split('\n');
+  const at = dialect === 'slide-call' ? lines.length - 1 : 0;
+  const hadName = NAME_RE.test(lines[at]) && getCardName(card, dialect) !== null;
+  if (hadName) {
+    lines[at] = lines[at].replace(NAME_RE, '');
+    if (dialect === 'pagebreak' && lines[at] === '' && lines.length > 1) lines.splice(at, 1);
+  }
+  let content = lines.join('\n');
+  if (clean !== '') {
+    content = dialect === 'slide-call' ? `${content} // @name: ${clean}` : `// @name: ${clean}\n${content}`;
+  }
+  return content === card.content ? card : { ...card, content };
+}
+
+/**
+ * 先頭に必ず「共通設定」カード（raw）を置く。中身が空でも存在させ、いつでも共通設定を書けるようにする。
+ * ソースへの再結合結果は変わらない（空カードは何も出力しない）。
+ */
+export function ensurePreambleCard(deck: ParsedDeck): ParsedDeck {
+  if (deck.cards[0]?.kind === 'raw') return deck;
+  return { ...deck, cards: [{ id: nextCardId(), kind: 'raw', content: '', leadingDelimiter: '' }, ...deck.cards] };
 }
 
 /**
  * カードのコードから見出しタイトルを 1 行抽出する。
  */
-export function getCardTitle(card: SlideCard, index: number): string {
+export function getCardTitle(card: SlideCard, index: number, dialect: ParsedDeck['dialect'] = 'pagebreak'): string {
   if (card.kind === 'raw') {
     return '共通設定・生コード';
   }
+  const named = getCardName(card, dialect);
+  if (named) return named;
   const headingMatch = card.content.match(/^\s*=+\s+(.+)$/m);
   if (headingMatch) {
     return headingMatch[1].trim();

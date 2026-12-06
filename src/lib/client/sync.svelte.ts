@@ -1,3 +1,4 @@
+import { t } from '#lib/ui/i18n.svelte.ts';
 /**
  * サインイン中の端末間同期（プロジェクト・共通テンプレート・一覧のフォルダ）。
  * 項目ごとに編集時刻（stamp）を比べ、食い違えば新しい方で上書きする（sync/plan.ts）。
@@ -92,7 +93,7 @@ async function isOpen(key: string): Promise<boolean> {
 
 async function failure(res: Response): Promise<Error> {
 	const body = (await res.json().catch(() => ({}))) as { error?: string };
-	return new Error(body.error ?? `同期できませんでした（HTTP ${res.status}）。`);
+	return new Error(body.error ?? t`同期できませんでした（HTTP ${res.status}）。`);
 }
 
 const itemUrl = (key: string, stamp?: number) =>
@@ -150,7 +151,7 @@ class Sync {
 				// 別のタブと同時に動かさない
 				await (navigator.locks ? navigator.locks.request('typlanets-sync', task) : task());
 			} catch (err) {
-				this.error = err instanceof Error ? err.message : '同期できませんでした。';
+				this.error = err instanceof Error ? err.message : t('同期できませんでした。');
 			} finally {
 				this.running = false;
 			}
@@ -207,10 +208,10 @@ class Sync {
 				const projects = [...local.keys()].filter((k) => k.startsWith('project:')).length;
 				const templates = [...local.keys()].filter((k) => k.startsWith('template:')).length;
 				state.enabled = await dialogs.confirm({
-					title: 'この端末のデータをアカウントに保存して同期しますか？',
-					message: `プロジェクト ${projects} 件と共通テンプレート ${templates} 件をサーバーに保存し、他の端末でも使えるようにします。同じものを別々に編集した場合は、新しい方で上書きされます。\n\n同期のオン・オフは設定で変えられます。`,
-					confirmLabel: '同期する',
-					cancelLabel: '同期しない'
+					title: t('この端末のデータをアカウントに保存して同期しますか？'),
+					message: t`プロジェクト ${projects} 件と共通テンプレート ${templates} 件をサーバーに保存し、他の端末でも使えるようにします。同じものを別々に編集した場合は、新しい方で上書きされます。\n\n同期のオン・オフは設定で変えられます。`,
+					confirmLabel: t('同期する'),
+					cancelLabel: t('同期しない')
 				});
 			} else {
 				state.enabled = true;
@@ -237,7 +238,7 @@ class Sync {
 			try {
 				if (await this.apply(userId, state, action, options)) changed = true;
 			} catch (err) {
-				errors.push(err instanceof Error ? err.message : '同期できませんでした。');
+				errors.push(err instanceof Error ? err.message : t('同期できませんでした。'));
 			}
 			writeJson(STATE_PREFIX + userId, { ...state, enabled: readState(userId).enabled });
 		}
@@ -247,7 +248,7 @@ class Sync {
 			this.lastSyncedAt = state.lastSyncedAt;
 			writeJson(STATE_PREFIX + userId, { ...state, enabled: readState(userId).enabled });
 		}
-		this.error = errors.length > 1 ? `${errors[0]}（ほか ${errors.length - 1} 件）` : (errors[0] ?? '');
+		this.error = errors.length > 1 ? t`${errors[0]}（ほか ${errors.length - 1} 件）` : (errors[0] ?? '');
 	}
 
 	/** 1 項目を処理する。この端末のデータが変わったら true */
@@ -333,7 +334,7 @@ class Sync {
 		const parsed = parseSyncKey(key)!;
 		let bytes: Uint8Array;
 		let stamp: number;
-		let name = '共通テンプレート';
+		let name = t('共通テンプレート');
 		if (parsed.kind === 'project') {
 			const project = await indexedDbRepo.getProject(parsed.id);
 			if (!project) return;
@@ -343,12 +344,12 @@ class Sync {
 		} else if (parsed.kind === 'template') {
 			const file = (await listGlobalPreloadFiles()).find((f) => f.path === parsed.path);
 			if (!file) return;
-			name = `共通テンプレート「${file.path}」`;
+			name = t`共通テンプレート「${file.path}」`;
 			stamp = file.updatedAt;
 			bytes = encodeTemplate(file);
 		} else {
 			const folders = projectFolders.snapshot();
-			name = 'フォルダの一覧';
+			name = t('フォルダの一覧');
 			stamp = Math.max(folders.changedAt, 1);
 			bytes = encodeFolders(folders.list);
 		}

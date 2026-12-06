@@ -1,18 +1,19 @@
 <script lang="ts">
+	import { t } from '#lib/ui/i18n.svelte.ts';
 	import { page } from '$app/state';
 	import Logo from '#lib/components/Logo.svelte';
 	import Button from '#lib/ui/Button.svelte';
 
 	const title = $derived(
 		page.status === 410
-			? 'この共有リンクは有効期限が切れています'
+			? t('この共有リンクは有効期限が切れています')
 			: page.status === 404
-				? '共有リンクが見つかりません'
-				: '表示中にエラーが発生しました'
+				? t('共有リンクが見つかりません')
+				: t('表示中にエラーが発生しました')
 	);
 	const detail = $derived(
 		page.status === 404 || page.status === 410
-			? '公開が停止されたか、URL が間違っています。'
+			? t('公開が停止されたか、URL が間違っています。')
 			: (page.error?.message ?? '')
 	);
 </script>
@@ -28,7 +29,7 @@
 		<p class="status">{page.status}</p>
 		<h1>{title}</h1>
 		{#if detail}<p class="muted">{detail}</p>{/if}
-		<Button href="/">Typlanets を開く</Button>
+		<Button href="/">{t('Typlanets を開く')}</Button>
 	</div>
 </div>
 

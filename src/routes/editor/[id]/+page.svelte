@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/ui/i18n.svelte.ts';
 	import { onMount, tick, untrack } from 'svelte';
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { Code, Copy, Download, Ellipsis, Eye, FileUp, Files, LayoutList, House, Search } from '@lucide/svelte';
@@ -268,7 +269,7 @@
 			await project.flush();
 			const res = await compilePdf(project.compileInput());
 			if (!res.ok) {
-				toast.error(`PDF を生成できませんでした。\n${res.error}`);
+				toast.error(t`PDF を生成できませんでした。\n${res.error}`);
 				return;
 			}
 			const safeName = (p.name || 'document').replace(/[\\/:*?"<>|]/g, '_');
@@ -282,14 +283,14 @@
 		await project.flush();
 		const result = await compileSvg(project.compileInput());
 		if (!result.ok) {
-			throw new Error('コンパイルエラーを直してから公開してください。');
+			throw new Error(t('コンパイルエラーを直してから公開してください。'));
 		}
 		return extractPagesFromTypstSvg(result.svg);
 	}
 
 	async function compilePdfBytes(): Promise<Uint8Array> {
 		const res = await compilePdf(project.compileInput());
-		if (!res.ok) throw new Error(res.error || 'PDF の生成に失敗しました。');
+		if (!res.ok) throw new Error(res.error || t('PDF の生成に失敗しました。'));
 		return res.pdf;
 	}
 
@@ -302,8 +303,8 @@
 				return;
 			}
 			toast.success(
-				result.noChanges ? 'リモートと差分はありませんでした。' : 'GitHub に Push しました。',
-				result.commitUrl ? { action: { label: 'コミットを見る', href: result.commitUrl } } : undefined
+				result.noChanges ? 'リモートと差分はありませんでした。' : t('GitHub に Push しました。'),
+				result.commitUrl ? { action: { label: t('コミットを見る'), href: result.commitUrl } } : undefined
 			);
 		} else if (!sync.conflict && sync.error) {
 			leaveAfterPush = false;
@@ -317,7 +318,7 @@
 		e.preventDefault();
 		if (sync.pushing) return;
 		leaveAfterPush = true;
-		toast.info('変更を GitHub に Push しています…');
+		toast.info(t('変更を GitHub に Push しています…'));
 		await push();
 	}
 
@@ -371,7 +372,7 @@
 			const file = input.files?.[0];
 			if (!file) return;
 			project.replaceActiveContent(await file.text());
-			toast.success(`「${file.name}」の内容で置き換えました。`);
+			toast.success(t`「${file.name}」の内容で置き換えました。`);
 		};
 		input.click();
 	}
@@ -389,10 +390,10 @@
 	const fileMenu = $derived<MenuItem[]>(
 		isText
 			? [
-					{ label: 'ファイルから読み込んで置き換え', icon: FileUp, onSelect: replaceFromFile },
-					{ label: 'ダウンロード', icon: Download, onSelect: downloadActive }
+					{ label: t('ファイルから読み込んで置き換え'), icon: FileUp, onSelect: replaceFromFile },
+					{ label: t('ダウンロード'), icon: Download, onSelect: downloadActive }
 				]
-			: [{ label: 'ダウンロード', icon: Download, onSelect: downloadActive }]
+			: [{ label: t('ダウンロード'), icon: Download, onSelect: downloadActive }]
 	);
 
 	/* ---------------- バイナリプレビュー ---------------- */
@@ -418,9 +419,9 @@
 	async function copySnippet(text: string) {
 		try {
 			await navigator.clipboard.writeText(text);
-			toast.success('コードをコピーしました。');
+			toast.success(t('コードをコピーしました。'));
 		} catch {
-			toast.error('コピーできませんでした。');
+			toast.error(t('コピーできませんでした。'));
 		}
 	}
 
@@ -483,12 +484,12 @@
 
 {#if project.notFound}
 	<div class="center-state">
-		<h1>プロジェクトが見つかりません</h1>
-		<p class="muted">削除されたか、このブラウザには保存されていない可能性があります。</p>
-		<Button variant="primary" href="/" icon={House}>プロジェクト一覧へ</Button>
+		<h1>{t('プロジェクトが見つかりません')}</h1>
+		<p class="muted">{t('削除されたか、このブラウザには保存されていない可能性があります。')}</p>
+		<Button variant="primary" href="/" icon={House}>{t('プロジェクト一覧へ')}</Button>
 	</div>
 {:else if !p}
-	<div class="center-state"><Spinner size={20} label="読み込み中" /></div>
+	<div class="center-state"><Spinner size={20} label={t('読み込み中')} /></div>
 {:else}
 	<div class="editor-app">
 		<EditorHeader
@@ -518,22 +519,22 @@
 		>
 			{#if sidebarOpen}
 				{#if isNarrow}
-					<button type="button" class="scrim" aria-label="サイドバーを閉じる" onclick={toggleSidebar}></button>
+					<button type="button" class="scrim" aria-label={t('サイドバーを閉じる')} onclick={toggleSidebar}></button>
 				{/if}
 				<aside class="sidebar" class:drawer={isNarrow}>
-					<div class="sidebar-tabs" role="tablist" aria-label="サイドバー">
+					<div class="sidebar-tabs" role="tablist" aria-label={t('サイドバー')}>
 						<button type="button" role="tab" class="sidebar-tab" aria-selected={sidebarTab === 'files'} onclick={() => (sidebarTab = 'files')}>
-							<Files size={14} aria-hidden={true} />ファイル
+							<Files size={14} aria-hidden={true} />{t('ファイル')}
 						</button>
 						<button
 							type="button"
 							role="tab"
 							class="sidebar-tab"
 							aria-selected={sidebarTab === 'search'}
-							title="プロジェクト内を検索（Ctrl+Shift+F）"
+							title={t('プロジェクト内を検索（Ctrl+Shift+F）')}
 							onclick={openSearch}
 						>
-							<Search size={14} aria-hidden={true} />検索
+							<Search size={14} aria-hidden={true} />{t('検索')}
 						</button>
 					</div>
 					<div class="sidebar-body">
@@ -546,27 +547,27 @@
 				</aside>
 			{/if}
 
-			<section class="code-pane" class:hidden={isNarrow && mobileView !== 'code'} aria-label="エディタ">
+			<section class="code-pane" class:hidden={isNarrow && mobileView !== 'code'} aria-label={t('エディタ')}>
 				<div class="file-bar">
 					<span class="file-path" title={project.active.path}>
-						{#if project.active.scope === 'preload'}<span class="scope">プリロード</span>{/if}
+						{#if project.active.scope === 'preload'}<span class="scope">{t('プリロード')}</span>{/if}
 						{#each project.active.path.split('/') as seg, i (i)}
 							{#if i > 0}<span class="sep">/</span>{/if}<span class:last={i === project.active.path.split('/').length - 1}>{seg}</span>
 						{/each}
 					</span>
 					{#if project.mode === 'slide' && isText && isEntry}
 						<SegmentedControl
-							label="スライドの編集方法"
+							label={t('スライドの編集方法')}
 							size="sm"
 							value={project.slideView}
 							onChange={(v) => project.setSlideView(v)}
 							options={[
-								{ value: 'cards', label: 'カード', icon: LayoutList },
-								{ value: 'code', label: 'コード', icon: Code }
+								{ value: 'cards', label: t('カード'), icon: LayoutList },
+								{ value: 'code', label: t('コード'), icon: Code }
 							]}
 						/>
 					{/if}
-					<Menu items={fileMenu} label="ファイルの操作">
+					<Menu items={fileMenu} label={t('ファイルの操作')}>
 						{#snippet trigger(props)}
 							<button type="button" class="file-menu" {...props}><Ellipsis size={15} aria-hidden={true} /></button>
 						{/snippet}
@@ -580,18 +581,18 @@
 								<div class="binary-preview"><img src={binaryUrl} alt={activeFile.path} /></div>
 							{/if}
 							<dl class="binary-meta">
-								<dt>種類</dt>
+								<dt>{t('種類')}</dt>
 								<dd>{activeFile.mimeType}</dd>
-								<dt>サイズ</dt>
+								<dt>{t('サイズ')}</dt>
 								<dd>{formatBytes(activeFile.content.byteLength)}</dd>
 							</dl>
 							{#if isImagePath(activeFile.path)}
 								{@const snippet = `#image("${activeFile.path}")`}
 								<div class="snippet">
-									<span class="field-label">ドキュメントに挿入するには</span>
+									<span class="field-label">{t('ドキュメントに挿入するには')}</span>
 									<div class="snippet-row">
 										<code>{snippet}</code>
-										<Button size="sm" icon={Copy} onclick={() => copySnippet(snippet)}>コピー</Button>
+										<Button size="sm" icon={Copy} onclick={() => copySnippet(snippet)}>{t('コピー')}</Button>
 									</div>
 								</div>
 							{/if}
@@ -605,7 +606,7 @@
 							completion={() => project.completionData()}
 							onchange={(v) => project.setSource(v)}
 							diagnostics={editorDiagnostics}
-							label="{project.active.path} のソースコード"
+							label={t`${project.active.path} のソースコード`}
 						/>
 					{/if}
 				</div>
@@ -618,7 +619,7 @@
 					class="splitter"
 					role="separator"
 					aria-orientation="vertical"
-					aria-label="エディタとプレビューの幅"
+					aria-label={t('エディタとプレビューの幅')}
 					aria-valuenow={Math.round(split * 100)}
 					aria-valuemin={20}
 					aria-valuemax={80}
@@ -628,7 +629,7 @@
 				></div>
 			{/if}
 
-			<section class="preview-pane" class:hidden={isNarrow && mobileView !== 'preview'} aria-label="プレビュー">
+			<section class="preview-pane" class:hidden={isNarrow && mobileView !== 'preview'} aria-label={t('プレビュー')}>
 				<PreviewPane
 					{svg}
 					{error}
@@ -646,22 +647,22 @@
 		</div>
 
 		{#if isNarrow}
-			<nav class="mobile-tabs" aria-label="表示切り替え">
+			<nav class="mobile-tabs" aria-label={t('表示切り替え')}>
 				<button type="button" class:active={mobileView === 'code'} onclick={() => (mobileView = 'code')}>
-					<Code size={16} aria-hidden={true} /> コード
+					<Code size={16} aria-hidden={true} /> {t('コード')}
 				</button>
 				<button type="button" class:active={mobileView === 'preview'} onclick={() => (mobileView = 'preview')}>
-					<Eye size={16} aria-hidden={true} /> プレビュー
-					{#if diagnostics.some((d) => d.severity === 'error')}<span class="err-dot" aria-label="エラーあり"></span>{/if}
+					<Eye size={16} aria-hidden={true} /> {t('プレビュー')}
+					{#if diagnostics.some((d) => d.severity === 'error')}<span class="err-dot" aria-label={t('エラーあり')}></span>{/if}
 				</button>
 			</nav>
 		{/if}
 	</div>
 
-	<Modal open={fontsOpen} title="フォント" size="lg" onClose={closeFonts}>
+	<Modal open={fontsOpen} title={t('フォント')} size="lg" onClose={closeFonts}>
 		<FontManager onFontsChanged={() => (fontsChanged = true)} />
 		{#snippet footer()}
-			<Button variant="primary" onclick={closeFonts}>完了</Button>
+			<Button variant="primary" onclick={closeFonts}>{t('完了')}</Button>
 		{/snippet}
 	</Modal>
 
@@ -679,7 +680,7 @@
 	<PushConflictDialog
 		conflict={sync.conflict}
 		pushing={sync.pushing}
-		leaveLabel={leaveAfterPush ? 'Push せずに一覧へ戻る' : undefined}
+		leaveLabel={leaveAfterPush ? t('Push せずに一覧へ戻る') : undefined}
 		onForce={() => push(true)}
 		onLeave={() => {
 			sync.dismissConflict();

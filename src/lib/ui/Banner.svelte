@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/ui/i18n.svelte.ts';
 	import type { Snippet } from 'svelte';
 	import { CircleAlert, CircleCheck, Info, TriangleAlert, X } from '@lucide/svelte';
 
@@ -23,7 +24,7 @@
 	<div class="content">{@render children()}</div>
 	{#if actions}<div class="actions">{@render actions()}</div>{/if}
 	{#if onDismiss}
-		<button type="button" class="close" aria-label="閉じる" onclick={onDismiss}>
+		<button type="button" class="close" aria-label={t('閉じる')} onclick={onDismiss}>
 			<X size={14} aria-hidden={true} />
 		</button>
 	{/if}

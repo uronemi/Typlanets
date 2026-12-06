@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   createEmptySlideCard,
+  ensurePreambleCard,
+  getCardName,
+  getCardTitle,
+  setCardName,
   insertSlideMarkers,
   slideStartPages,
   normalizeDeck,
@@ -146,4 +150,46 @@ describe('slideStartPages', () => {
 		expect(slideStartPages(4, [[0, 2], [1, 3], [3, 6]])).toEqual([1, 2, 3, 5]);
 		expect(slideStartPages(2, null)).toEqual([0, 1]);
 	});
+});
+
+describe('スライド名と共通設定カード', () => {
+  const pb = '= A\n\n#pagebreak()\n\n= B';
+  const sc = '#slide[= A]\n\n#slide[\n  = B\n]';
+
+  it('pagebreak 方言: 名前を付けても外しても元のソースに戻る', () => {
+    const deck = parseSlides(pb);
+    const named = setCardName(deck.cards[1], deck.dialect, '導入');
+    expect(getCardName(named, deck.dialect)).toBe('導入');
+    expect(named.content.startsWith('// @name: 導入\n')).toBe(true);
+    const back = setCardName(named, deck.dialect, '');
+    expect(back.content).toBe(deck.cards[1].content);
+    expect(serializeSlides(parseSlides(serializeSlides({ ...deck, cards: [deck.cards[0], named] })))).toContain('// @name: 導入');
+  });
+
+  it('slide-call 方言: 末尾行のコメントに名前を持ち、付け替えできる', () => {
+    const deck = parseSlides(sc);
+    const [a, b] = deck.cards;
+    const named = setCardName(a, deck.dialect, 'x\ny');
+    expect(named.content).toBe('#slide[= A] // @name: x y');
+    expect(getCardName(setCardName(named, deck.dialect, 'z'), deck.dialect)).toBe('z');
+    expect(setCardName(setCardName(b, deck.dialect, 'n'), deck.dialect, '').content).toBe(b.content);
+    // 名前付きでも再パースで同じカード構成になる
+    const src = serializeSlides({ ...deck, cards: [named, b] });
+    expect(parseSlides(src).cards.map((c) => c.kind)).toEqual(['slide', 'slide']);
+  });
+
+  it('見出しより名前をタイトルに優先する', () => {
+    const deck = parseSlides(pb);
+    const named = setCardName(deck.cards[0], deck.dialect, '表紙');
+    expect(getCardTitle(named, 0)).toBe('表紙');
+  });
+
+  it('共通設定カードは空でも先頭に置かれ、再結合結果は変わらない', () => {
+    for (const src of [pb, sc]) {
+      const deck = ensurePreambleCard(parseSlides(src));
+      expect(deck.cards[0]).toMatchObject({ kind: 'raw', content: '' });
+      expect(serializeSlides(deck)).toBe(src);
+      expect(ensurePreambleCard(deck)).toBe(deck);
+    }
+  });
 });

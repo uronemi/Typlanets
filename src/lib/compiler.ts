@@ -1,3 +1,4 @@
+import { t } from '#lib/ui/i18n.svelte.ts';
 import { ensureCatalogFontsFor, getUserFontBytes } from './userFonts';
 import { listGlobalPreloadFiles } from './preloadFiles';
 import type { ProjectFile } from './storage/types';
@@ -39,7 +40,7 @@ export async function resetTypst(): Promise<void> {
  */
 async function loadCompilerWasm(): Promise<Response> {
   const res = await fetch('/wasm/typst_ts_web_compiler_bg.wasm.gz');
-  if (!res.ok) throw new Error(`コンパイラの読み込みに失敗しました（HTTP ${res.status}）`);
+  if (!res.ok) throw new Error(t`コンパイラの読み込みに失敗しました（HTTP ${res.status}）`);
   const bytes = new Uint8Array(await res.arrayBuffer());
   const isGzip = bytes[0] === 0x1f && bytes[1] === 0x8b;
   const body = isGzip
@@ -294,7 +295,7 @@ function parseDiagnostic(raw: any): Diagnostic {
   const path = rawPath ? rawPath.replace(/^\/project\//, '').replace(/^\/+/, '') : undefined;
   return {
     severity,
-    message: friendlyMessage(String(raw?.message ?? '不明なエラー')),
+    message: friendlyMessage(String(raw?.message ?? t('不明なエラー'))),
     startLine,
     startCol,
     endLine,
@@ -308,18 +309,18 @@ function parseDiagnostic(raw: any): Diagnostic {
 function friendlyMessage(message: string): string {
   // 存在しないファイルは「プロジェクト外へのアクセス」として報告される
   if (message.startsWith('failed to load file (access denied)')) {
-    return 'ファイルが見つかりません。パスと、プリロード・共通テンプレートにファイルがあるかを確認してください。';
+    return t('ファイルが見つかりません。パスと、プリロード・共通テンプレートにファイルがあるかを確認してください。');
   }
   const version = message.match(/package requires Typst ([\d.]+) or newer \(current version is ([\d.]+)\)/);
   if (version) {
-    return `このパッケージは Typst ${version[1]} 以上が必要です（Typlanets は ${version[2]}）。古い版のパッケージを指定してください。`;
+    return t`このパッケージは Typst ${version[1]} 以上が必要です（Typlanets は ${version[2]}）。古い版のパッケージを指定してください。`;
   }
   return message;
 }
 
 function formatDiagnostics(diagnostics: Diagnostic[]): string {
   return diagnostics
-    .map((d) => `${d.path ? `${d.path} ` : ''}${d.startLine}行目:${d.startCol}列目 [${d.severity}] ${d.message}`)
+    .map((d) => `${d.path ? `${d.path} ` : ''}${t`${d.startLine}行目:${d.startCol}列目`} [${d.severity}] ${d.message}`)
     .join('\n');
 }
 
@@ -390,7 +391,7 @@ async function runSvgCompile(input: CompileInput, isStale: () => boolean): Promi
       return { ok: true, svg, diagnostics, slideStarts };
     }
 
-    const error = diagnostics.length > 0 ? formatDiagnostics(diagnostics) : 'コンパイルに失敗しました。';
+    const error = diagnostics.length > 0 ? formatDiagnostics(diagnostics) : t('コンパイルに失敗しました。');
     return { ok: false, error, diagnostics };
   } catch (e) {
     if (isStale()) return null;
@@ -434,7 +435,7 @@ export function compilePdf(input: CompileInput): Promise<PdfResult> {
           error:
             diagnostics.length > 0
               ? formatDiagnostics(diagnostics)
-              : 'PDF の生成に失敗しました。コードにエラーがないか確認してください。'
+              : t('PDF の生成に失敗しました。コードにエラーがないか確認してください。')
         };
       }
       return { ok: true, pdf: new Uint8Array(res.result) };

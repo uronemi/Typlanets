@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '#lib/ui/i18n.svelte.ts';
 	import {
 		ChevronLeft,
 		ChevronRight,
@@ -108,8 +109,8 @@
 		<div class="title-block">
 			<h1 title={artifact.title}>{artifact.title}</h1>
 			<span class="meta">
-				{isSlide ? 'スライド' : 'ドキュメント'} · {pages.length} ページ
-				{#if artifact.updatedAt}· {formatDate(artifact.updatedAt)} 更新{/if}
+				{isSlide ? t('スライド') : t('ドキュメント')} · {t`${pages.length} ページ`}
+				{#if artifact.updatedAt}· {t`${formatDate(artifact.updatedAt)} 更新`}{/if}
 			</span>
 		</div>
 
@@ -117,17 +118,17 @@
 			{#if isSlide}
 				<IconButton
 					icon={LayoutGrid}
-					label={showThumbs ? 'ページ一覧を隠す' : 'ページ一覧を表示'}
+					label={showThumbs ? t('ページ一覧を隠す') : t('ページ一覧を表示')}
 					tone="on-sky"
 					active={showThumbs}
 					onclick={() => (showThumbs = !showThumbs)}
 				/>
-				<IconButton icon={Presentation} label="プレゼン（全画面） (F)" tone="on-sky" onclick={() => (presenting = true)} />
+				<IconButton icon={Presentation} label={t('プレゼン（全画面） (F)')} tone="on-sky" onclick={() => (presenting = true)} />
 			{:else}
 				<div class="zoom">
-					<IconButton icon={Minus} label="縮小" tone="on-sky" size="sm" disabled={zoom <= 50} onclick={() => (zoom = Math.max(50, zoom - 25))} />
+					<IconButton icon={Minus} label={t('縮小')} tone="on-sky" size="sm" disabled={zoom <= 50} onclick={() => (zoom = Math.max(50, zoom - 25))} />
 					<span class="zoom-value">{zoom}%</span>
-					<IconButton icon={Plus} label="拡大" tone="on-sky" size="sm" disabled={zoom >= 200} onclick={() => (zoom = Math.min(200, zoom + 25))} />
+					<IconButton icon={Plus} label={t('拡大')} tone="on-sky" size="sm" disabled={zoom >= 200} onclick={() => (zoom = Math.min(200, zoom + 25))} />
 				</div>
 			{/if}
 			{#if artifact.allowPdfDownload}
@@ -140,17 +141,17 @@
 
 	{#if isSlide}
 		<div class="slide-area" style:--ratio={currentPage.width / currentPage.height}>
-			<div class="stage" role="group" aria-label="スライド（左右にスワイプしてページ送り）" ontouchstart={onTouchStart} ontouchend={onTouchEnd}>
-				<button type="button" class="edge prev" aria-label="前のページ" disabled={safeIndex <= 0} onclick={() => go(safeIndex - 1)}>
+			<div class="stage" role="group" aria-label={t('スライド（左右にスワイプしてページ送り）')} ontouchstart={onTouchStart} ontouchend={onTouchEnd}>
+				<button type="button" class="edge prev" aria-label={t('前のページ')} disabled={safeIndex <= 0} onclick={() => go(safeIndex - 1)}>
 					<ChevronLeft size={28} aria-hidden={true} />
 				</button>
 				<div class="frame">
-					<img src={pageUrl(currentPage.page)} alt="{artifact.title}（{currentPage.page} / {pages.length} ページ）" />
+					<img src={pageUrl(currentPage.page)} alt={t`${artifact.title}（${currentPage.page} / ${pages.length} ページ）`} />
 				</div>
 				<button
 					type="button"
 					class="edge next"
-					aria-label="次のページ"
+					aria-label={t('次のページ')}
 					disabled={safeIndex >= pages.length - 1}
 					onclick={() => go(safeIndex + 1)}
 				>
@@ -164,7 +165,7 @@
 			<p class="counter" aria-live="polite">{safeIndex + 1} / {pages.length}</p>
 
 			{#if showThumbs && pages.length > 1}
-				<div class="thumbs" role="tablist" aria-label="ページ一覧">
+				<div class="thumbs" role="tablist" aria-label={t('ページ一覧')}>
 					{#each pages as p, idx (p.page)}
 						<button
 							type="button"
@@ -172,7 +173,7 @@
 							class="thumb"
 							class:active={idx === safeIndex}
 							aria-selected={idx === safeIndex}
-							aria-label="{p.page} ページ目"
+							aria-label={t`${p.page} ページ目`}
 							onclick={() => go(idx)}
 						>
 							<span class="thumb-frame" style:aspect-ratio="{p.width} / {p.height}">
@@ -192,7 +193,7 @@
 						<div class="sheet-frame" style:aspect-ratio="{p.width} / {p.height}">
 							<img
 								src={pageUrl(p.page)}
-								alt="{artifact.title}（{p.page} / {pages.length} ページ）"
+								alt={t`${artifact.title}（${p.page} / ${pages.length} ページ）`}
 								loading={idx < 2 ? 'eager' : 'lazy'}
 							/>
 						</div>
@@ -204,7 +205,7 @@
 	{/if}
 
 	<footer class="foot">
-		<a href="/" class="made-with"><Logo size={14} wordmark={false} /> Typlanets で作成</a>
+		<a href="/" class="made-with"><Logo size={14} wordmark={false} /> {t('Typlanets で作成')}</a>
 	</footer>
 </div>
 
@@ -219,7 +220,7 @@
 		onExit={() => (presenting = false)}
 	>
 		{#snippet page(i)}
-			<img src={pageUrl(pages[i].page)} alt="{artifact.title}（{i + 1} / {pages.length} ページ）" />
+			<img src={pageUrl(pages[i].page)} alt={t`${artifact.title}（${i + 1} / ${pages.length} ページ）`} />
 		{/snippet}
 	</SlideShow>
 {/if}
