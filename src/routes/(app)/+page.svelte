@@ -57,10 +57,8 @@
 	import { downloadBytes } from '#lib/client/download.ts';
 	import GitHubLinkDialog from '#lib/components/GitHubLinkDialog.svelte';
 	import PushConflictDialog from '#lib/components/PushConflictDialog.svelte';
-	import HomeAbout from '#lib/components/HomeAbout.svelte';
 
 	const INTRO_KEY = 'typlanets-intro-dismissed';
-	const HAS_PROJECTS_KEY = 'typlanets-has-projects';
 
 	const TITLE = 'Typlanets - ブラウザで使える Typst エディタ';
 	const DESCRIPTION =
@@ -142,17 +140,7 @@
 		}));
 		projectFolders.load(list.flatMap((p) => (p.projectFolder ? [p.projectFolder] : [])));
 		projects = list;
-		// 紹介を出すかどうかを、次回の読み込み前（app.html）に判断できるよう覚えておく
-		const has = list.length > 0 || projectFolders.list.length > 0;
-		document.documentElement.toggleAttribute('data-has-projects', has);
-		try {
-			if (has) localStorage.setItem(HAS_PROJECTS_KEY, '1');
-			else localStorage.removeItem(HAS_PROJECTS_KEY);
-		} catch {}
 	}
-
-	// 紹介はプロジェクトが無い人（と、検索エンジン）向け。読み込み中も出して SSR の HTML に含める
-	const showAbout = $derived(loading || (projects.length === 0 && projectFolders.list.length === 0));
 
 	async function loadLinks() {
 		await session.load();
@@ -716,11 +704,7 @@
 		<Banner tone="danger" onDismiss={() => (authError = null)}>{authError}</Banner>
 	{/if}
 
-	{#if showAbout}
-		<HomeAbout />
-	{/if}
-
-	{#if session.loaded && !session.state.authenticated && !introDismissed && !showAbout}
+	{#if session.loaded && !session.state.authenticated && !introDismissed}
 		<section class="intro" aria-label="はじめに">
 			<div class="intro-text">
 				<h2>ブラウザだけで Typst を書く</h2>
@@ -736,7 +720,7 @@
 	{/if}
 
 	<div class="head">
-		<svelte:element this={showAbout ? 'h2' : 'h1'} class="head-title">プロジェクト</svelte:element>
+		<h1>プロジェクト</h1>
 		<div class="head-actions">
 			{#if projects.length > 0}
 				<IconButton
@@ -1040,7 +1024,7 @@
 		flex-wrap: wrap;
 	}
 
-	.head-title {
+	h1 {
 		font-size: var(--fs-xl);
 	}
 
