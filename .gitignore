@@ -26,4 +26,3 @@ vite.config.ts.timestamp-*
 !.dev.vars.example
 archive
 template.typ
-CLAUDE.md
