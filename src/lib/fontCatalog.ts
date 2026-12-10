@@ -201,6 +201,11 @@ export const TYPST_STANDARD_FONTS: { family: string; category: CatalogFontCatego
 /* 新規プロジェクトの既定フォント                                         */
 /* ------------------------------------------------------------------ */
 
+/** 分類の値を検証する（不明な値と欠落は英文） */
+export function parseFontCategory(raw: unknown): CatalogFontCategory {
+  return raw === 'ja' || raw === 'math' ? raw : 'latin';
+}
+
 /** 英文・和文・数式それぞれの既定フォント。null は「指定しない」 */
 export interface DefaultFonts {
   latin: string | null;
@@ -212,10 +217,7 @@ export const DEFAULT_FONT_KINDS = ['latin', 'ja', 'math'] as const;
 export type DefaultFontKind = (typeof DEFAULT_FONT_KINDS)[number];
 
 /** まだ一度も設定していないときの値（英字は Typst の標準書体、和文は IPAex明朝） */
-export const INITIAL_DEFAULT_FONTS: DefaultFonts = { latin: null, ja: 'IPAexMincho', math: null };
-
-/** 英文を指定しないときに和文の前に置く、Typst の標準書体 */
-const TYPST_DEFAULT_LATIN = 'Libertinus Serif';
+export const INITIAL_DEFAULT_FONTS: DefaultFonts = { latin: 'Libertinus Serif', ja: 'IPAexMincho', math: null };
 
 /**
  * フォント名を検証する（Typst の文字列リテラルに埋め込むため、" \ 改行は使えない）。
@@ -280,7 +282,7 @@ export function buildFontPreamble(fonts: DefaultFonts): string {
   } else if (latin) {
     lines.push(`#set text(font: ${quote(latin)})`);
   } else if (ja) {
-    lines.push(`#set text(font: (${quote(TYPST_DEFAULT_LATIN)}, ${quote(ja)}))`);
+    lines.push(`#set text(font: ${quote(ja)})`);
   }
   if (math) lines.push(`#show math.equation: set text(font: ${quote(math)})`);
   return lines.join('\n');

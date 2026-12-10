@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { t } from '#lib/ui/i18n.svelte.ts';
+	import { t, dateLocale } from '#lib/ui/i18n.svelte.ts';
 	import { onMount, untrack } from 'svelte';
 	import {
 		Copy,
@@ -138,7 +138,7 @@
 		const next = input.checked;
 		savingAutoPush = true;
 		try {
-			const res = await fetch('/api/github/settings', {
+			const res = await fetch('/api/user/settings', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ defaultAutoPush: next })
@@ -222,7 +222,7 @@
 	}
 
 	function formatDate(iso: string) {
-		return new Date(iso).toLocaleString('ja-JP', {
+		return new Date(iso).toLocaleString(dateLocale(), {
 			year: 'numeric',
 			month: 'short',
 			day: 'numeric',

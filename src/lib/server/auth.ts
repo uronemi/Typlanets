@@ -124,7 +124,7 @@ export async function destroyAllUserSessions(userId: string): Promise<void> {
 	await env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(userId).run();
 }
 
-/** 期限切れセッションの一括削除（Cron から呼ぶ） */
+/** 期限切れセッションの一括削除（ログイン時に呼ぶ） */
 export async function purgeExpiredSessions(): Promise<void> {
 	await env.DB.prepare(`DELETE FROM sessions WHERE expires_at < ?`)
 		.bind(new Date().toISOString())

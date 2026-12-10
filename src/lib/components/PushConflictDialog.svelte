@@ -23,7 +23,7 @@
 	} = $props();
 
 	const title = $derived(
-		conflict?.reason === 'existing_files' ? '配置先に同名のファイルがあります' : t('リモートに新しい変更があります')
+		conflict?.reason === 'existing_files' ? t('配置先に同名のファイルがあります') : t('リモートに新しい変更があります')
 	);
 </script>
 

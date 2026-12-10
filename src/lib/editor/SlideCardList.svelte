@@ -173,7 +173,7 @@
 							{t('{n} ページ', { n: pageSpans[slideNumber(idx) - 1] })}
 						</Badge>
 					{/if}
-					<Menu items={menuFor(idx)} label={t('スライド {n} の操作', { n: isRaw ? '' : slideNumber(idx) })}>
+					<Menu items={menuFor(idx)} label={isRaw ? t('共通設定の操作') : t('スライド {n} の操作', { n: slideNumber(idx) })}>
 						{#snippet trigger(props)}
 							<button type="button" class="card-menu" {...props}>
 								<Ellipsis size={15} aria-hidden={true} />

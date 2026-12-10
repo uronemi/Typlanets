@@ -1,4 +1,5 @@
 import { env } from 'cloudflare:workers';
+import { parseFontCategory, type CatalogFontCategory } from '#lib/fontCatalog.ts';
 
 export interface ResidentFontInfo {
 	id: string;
@@ -8,6 +9,7 @@ export interface ResidentFontInfo {
 	catalogVersion: string | null;
 	familyName: string;
 	displayLabel: string;
+	category: CatalogFontCategory;
 	fileName: string | null;
 	r2Key: string | null;
 	byteSize: number;
@@ -22,6 +24,7 @@ interface ResidentFontRow {
 	catalog_version: string | null;
 	family_name: string;
 	display_label: string;
+	category: string;
 	file_name: string | null;
 	r2_key: string | null;
 	byte_size: number;
@@ -37,6 +40,7 @@ function mapResidentFontRow(row: ResidentFontRow): ResidentFontInfo {
 		catalogVersion: row.catalog_version,
 		familyName: row.family_name,
 		displayLabel: row.display_label,
+		category: parseFontCategory(row.category),
 		fileName: row.file_name,
 		r2Key: row.r2_key,
 		byteSize: row.byte_size,
@@ -79,53 +83,12 @@ export async function getUserUploadedFontTotalBytes(userId: string): Promise<num
 	return Number(row?.total ?? 0);
 }
 
-export async function upsertCatalogResidentFont(params: {
-	userId: string;
-	catalogId: string;
-	catalogVersion: string;
-	familyName: string;
-	displayLabel: string;
-}): Promise<ResidentFontInfo> {
-	const existing = await env.DB.prepare(
-		`SELECT * FROM user_resident_fonts
-     WHERE user_id = ? AND source_type = 'catalog' AND catalog_id = ?`
-	)
-		.bind(params.userId, params.catalogId)
-		.first<ResidentFontRow>();
-
-	if (existing) {
-		return mapResidentFontRow(existing);
-	}
-
-	const id = crypto.randomUUID();
-	const now = new Date().toISOString();
-	await env.DB.prepare(
-		`INSERT INTO user_resident_fonts (
-      id, user_id, source_type, catalog_id, catalog_version,
-      family_name, display_label, file_name, r2_key, byte_size, created_at
-    ) VALUES (?, ?, 'catalog', ?, ?, ?, ?, NULL, NULL, 0, ?)`
-	)
-		.bind(
-			id,
-			params.userId,
-			params.catalogId,
-			params.catalogVersion,
-			params.familyName,
-			params.displayLabel,
-			now
-		)
-		.run();
-
-	const created = await getUserResidentFontById(params.userId, id);
-	if (!created) throw new Error('常駐フォントの登録に失敗しました。');
-	return created;
-}
-
 export async function insertUploadedResidentFont(params: {
 	id: string;
 	userId: string;
 	familyName: string;
 	displayLabel: string;
+	category: CatalogFontCategory;
 	fileName: string;
 	r2Key: string;
 	byteSize: number;
@@ -134,14 +97,15 @@ export async function insertUploadedResidentFont(params: {
 	await env.DB.prepare(
 		`INSERT INTO user_resident_fonts (
       id, user_id, source_type, catalog_id, catalog_version,
-      family_name, display_label, file_name, r2_key, byte_size, created_at
-    ) VALUES (?, ?, 'upload', NULL, NULL, ?, ?, ?, ?, ?, ?)`
+      family_name, display_label, category, file_name, r2_key, byte_size, created_at
+    ) VALUES (?, ?, 'upload', NULL, NULL, ?, ?, ?, ?, ?, ?, ?)`
 	)
 		.bind(
 			params.id,
 			params.userId,
 			params.familyName,
 			params.displayLabel,
+			params.category,
 			params.fileName,
 			params.r2Key,
 			params.byteSize,

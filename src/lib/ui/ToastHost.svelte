@@ -4,9 +4,18 @@
 	import { toast } from './toast.svelte';
 
 	const icons = { success: CircleCheck, error: CircleAlert, info: Info };
+
+	let host = $state<HTMLDivElement>();
+
+	// モーダル（<dialog>）より手前に出すため、通知が来るたびに最前面（top layer）へ載せ直す
+	$effect(() => {
+		if (!host?.showPopover) return;
+		if (host.matches(':popover-open')) host.hidePopover();
+		if (toast.items.length > 0) host.showPopover();
+	});
 </script>
 
-<div class="toasts" aria-live="polite" aria-relevant="additions">
+<div bind:this={host} popover="manual" class="toasts" aria-live="polite" aria-relevant="additions">
 	{#each toast.items as item (item.id)}
 		{@const Icon = icons[item.tone]}
 		<div class="toast {item.tone}" role={item.tone === 'error' ? 'alert' : 'status'}>
@@ -40,14 +49,26 @@
 <style>
 	.toasts {
 		position: fixed;
-		right: 16px;
-		bottom: 16px;
+		/* popover の既定の位置・枠を打ち消す */
+		inset: auto 16px 16px auto;
+		margin: 0;
+		padding: 0;
+		border: none;
+		background: none;
+		overflow: visible;
 		z-index: 1000;
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
 		max-width: min(420px, calc(100vw - 32px));
 		pointer-events: none;
+	}
+
+	/* 狭い画面では下部のタブに重ねない */
+	@media (max-width: 900px) {
+		.toasts {
+			bottom: 60px;
+		}
 	}
 
 	.toast {

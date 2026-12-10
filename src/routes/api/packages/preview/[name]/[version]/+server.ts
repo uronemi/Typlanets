@@ -17,8 +17,7 @@ export const GET: RequestHandler = async ({ params }) => {
 	// 1. R2 キャッシュを確認
 	const cached = await env.BUCKET.get(r2Key);
 	if (cached) {
-		const bytes = await cached.arrayBuffer();
-		return new Response(bytes, {
+		return new Response(cached.body, {
 			status: 200,
 			headers: {
 				'Content-Type': 'application/gzip',

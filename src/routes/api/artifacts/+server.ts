@@ -11,6 +11,7 @@ import {
 	cleanupStaleArtifactObjects,
 	createPublishedArtifact,
 	deleteAllArtifactObjects,
+	deletePublishedArtifactRecord,
 	getPublishedArtifactBySlug,
 	getUserArtifactUsage,
 	isDisallowedSvg,
@@ -26,6 +27,7 @@ import type {
 
 // Workers Free プランのリクエストボディ上限（100MB）を十分下回るように設定
 const MAX_PAGES = 200;
+const PUT_CONCURRENCY = 6;
 const MAX_SVG_BYTES = 5 * 1024 * 1024; // 1 ページあたり 5 MB
 const MAX_TOTAL_SVG_BYTES = 40 * 1024 * 1024; // SVG 合計 40 MB
 const MAX_PDF_BYTES = 30 * 1024 * 1024; // PDF 30 MB
@@ -57,7 +59,7 @@ function extractSvgDimensions(svg: string, page: number): ArtifactPageDimension 
 	const tag = svg.match(/<svg\b[^>]*>/i)?.[0] ?? '';
 
 	const viewBoxMatch = tag.match(
-		/\sviewBox\s*=\s*["']\s*([-\d.]+)\s+([-\d.]+)\s+([\d.]+)\s+([\d.]+)\s*["']/i
+		/\sviewBox\s*=\s*["']\s*([-\d.]+)[\s,]+([-\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)\s*["']/i
 	);
 	if (viewBoxMatch) {
 		const width = Number.parseFloat(viewBoxMatch[3]);
@@ -162,7 +164,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	for (let i = 0; i < rawPages.length; i++) {
 		const entry = rawPages[i];
 		const svgText = typeof entry === 'string' ? entry : await entry.text();
-		const byteLength = encoder.encode(svgText).byteLength;
+		// File は大きさが分かるので、数えるためだけに作り直さない
+		const byteLength = typeof entry === 'string' ? encoder.encode(entry).byteLength : entry.size;
 		totalBytes += byteLength;
 
 		if (byteLength === 0 || byteLength > MAX_SVG_BYTES) {
@@ -217,27 +220,37 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		);
 	}
 
-	const putAll = (r2Prefix: string, r2Meta: PublishedArtifactR2Meta) =>
-		Promise.all([
-			bucket.put(buildArtifactMetaKey(r2Prefix), JSON.stringify(r2Meta), {
-				httpMetadata: { contentType: 'application/json; charset=utf-8' }
-			}),
-			...svgTexts.map((svg, idx) =>
-				bucket.put(buildArtifactPageKey(r2Prefix, idx + 1), svg, {
-					httpMetadata: { contentType: 'image/svg+xml; charset=utf-8' }
-				})
-			),
-			...(pdfBytes
-				? [
-						bucket.put(buildArtifactPdfKey(r2Prefix), pdfBytes, {
-							httpMetadata: { contentType: 'application/pdf' }
-						})
-					]
-				: [])
-		]);
+	// 一度に大量の put を始めるとメモリを使い切るので、少しずつ書く
+	const putAll = async (r2Prefix: string, r2Meta: PublishedArtifactR2Meta) => {
+		const puts: Array<[string, string | ArrayBuffer, string]> = [
+			[buildArtifactMetaKey(r2Prefix), JSON.stringify(r2Meta), 'application/json; charset=utf-8'],
+			...svgTexts.map(
+				(svg, idx): [string, string, string] => [buildArtifactPageKey(r2Prefix, idx + 1), svg, 'image/svg+xml; charset=utf-8']
+			)
+		];
+		if (pdfBytes) puts.push([buildArtifactPdfKey(r2Prefix), pdfBytes, 'application/pdf']);
+		for (let i = 0; i < puts.length; i += PUT_CONCURRENCY) {
+			await Promise.all(
+				puts
+					.slice(i, i + PUT_CONCURRENCY)
+					.map(([key, body, contentType]) => bucket.put(key, body, { httpMetadata: { contentType } }))
+			);
+		}
+	};
 
 	// 既存リンクの上書き更新フロー
 	if (existing && targetSlug) {
+		// R2 への保存に失敗しても一覧の情報がずれないよう、D1 はあとで更新する
+		await putAll(existing.r2_prefix, {
+			id: existing.id,
+			slug: existing.slug,
+			title,
+			mode,
+			pageCount: svgTexts.length,
+			pages: pageDimensions,
+			updatedAt: new Date().toISOString()
+		});
+
 		const updatedRow = await updatePublishedArtifact(db, {
 			slug: targetSlug,
 			userId,
@@ -251,16 +264,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		if (!updatedRow) {
 			return json({ error: '公開リンクの更新に失敗しました。' }, { status: 404 });
 		}
-
-		await putAll(updatedRow.r2_prefix, {
-			id: updatedRow.id,
-			slug: updatedRow.slug,
-			title: updatedRow.title,
-			mode: updatedRow.mode,
-			pageCount: svgTexts.length,
-			pages: pageDimensions,
-			updatedAt: updatedRow.updated_at
-		});
 
 		await cleanupStaleArtifactObjects(
 			bucket,
@@ -301,6 +304,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		});
 	} catch (err) {
 		await deleteAllArtifactObjects(bucket, r2Prefix).catch(() => {});
+		// レコードが残ると公開数と容量の枠を使い続ける
+		await deletePublishedArtifactRecord(db, createdRow.slug, userId).catch(() => {});
 		throw err;
 	}
 

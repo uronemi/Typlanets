@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { t } from '#lib/ui/i18n.svelte.ts';
+	import { t, dateLocale } from '#lib/ui/i18n.svelte.ts';
 	import {
 		Copy,
 		Check,
@@ -12,12 +12,12 @@
 	import { toast } from '#lib/ui/toast.svelte.ts';
 	import { session } from '#lib/client/session.svelte.ts';
 	import {
+		expiresAtFor,
 		publishArtifact,
+		type ExpiryChoice,
 		type ArtifactMode,
 		type PublishArtifactResult
 	} from '#lib/client/publishArtifact.ts';
-
-	type Expiry = 'never' | '1d' | '7d' | '30d';
 
 	let {
 		open,
@@ -41,7 +41,7 @@
 
 	let title = $state('');
 	let allowPdfDownload = $state(false);
-	let expiry = $state<Expiry>('never');
+	let expiry = $state<ExpiryChoice>('never');
 	let slug = $state<string | undefined>(undefined);
 	let submitting = $state(false);
 	let step = $state('');
@@ -54,21 +54,16 @@
 		if (!open) return;
 		title = existing?.title ?? defaultTitle;
 		allowPdfDownload = existing?.allowPdfDownload ?? false;
-		expiry = existing?.expiresAt ? '7d' : 'never';
+		// 期限が残っていればそのまま、切れていれば 7 日で出し直す
+		expiry = !existing?.expiresAt ? 'never' : Date.parse(existing.expiresAt) > Date.now() ? 'keep' : '7d';
 		slug = existing?.slug;
 		errorMessage = null;
 		copied = false;
 	});
 
 	const currentExpiry = $derived(
-		existing?.expiresAt ? new Date(existing.expiresAt).toLocaleDateString('ja-JP') : null
+		existing?.expiresAt ? new Date(existing.expiresAt).toLocaleDateString(dateLocale()) : null
 	);
-
-	function expiresAtFor(value: Expiry): string | null {
-		if (value === 'never') return null;
-		const days = value === '1d' ? 1 : value === '7d' ? 7 : 30;
-		return new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
-	}
 
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
@@ -87,7 +82,7 @@
 				allowPdfDownload,
 				svgPages,
 				pdfBytes,
-				expiresAt: expiresAtFor(expiry)
+				expiresAt: expiresAtFor(expiry, existing?.expiresAt)
 			});
 			const isUpdate = Boolean(slug) && result.slug === slug;
 			const replaced = Boolean(slug) && result.slug !== slug;
@@ -145,6 +140,9 @@
 			<label class="field">
 				<span class="field-label">{t('有効期限')}</span>
 				<select class="select" bind:value={expiry} disabled={submitting}>
+					{#if existing?.expiresAt && Date.parse(existing.expiresAt) > Date.now()}
+						<option value="keep">{t('変更しない')}</option>
+					{/if}
 					<option value="never">{t('無期限')}</option>
 					<option value="1d">{t('1 日')}</option>
 					<option value="7d">{t('7 日')}</option>

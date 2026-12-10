@@ -194,7 +194,7 @@
 		const suggested = `${dir ? `${dir}/` : ''}${scope === 'preload' ? 'local.typ' : 'untitled.typ'}`;
 		const stemEnd = suggested.lastIndexOf('.');
 		const raw = await dialogs.prompt({
-			title: scope === 'preload' ? '新しいプリロードファイル' : t('新しいファイル'),
+			title: scope === 'preload' ? t('新しいプリロードファイル') : t('新しいファイル'),
 			message: t('「/」でフォルダを指定できます。'),
 			label: t('ファイル名'),
 			defaultValue: suggested,
@@ -317,7 +317,7 @@
 			icon: Trash2,
 			danger: true,
 			disabled: isEntry,
-			hint: isEntry ? '起点ファイル' : undefined,
+			hint: isEntry ? t('起点ファイル') : undefined,
 			onSelect: () => remove(ref)
 		});
 		return items;
@@ -336,7 +336,7 @@
 				icon: Trash2,
 				danger: true,
 				disabled: hasEntry,
-				hint: hasEntry ? '起点ファイルを含む' : undefined,
+				hint: hasEntry ? t('起点ファイルを含む') : undefined,
 				onSelect: () => removeFolder(scope, path)
 			}
 		];

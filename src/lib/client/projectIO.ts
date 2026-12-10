@@ -22,11 +22,14 @@ export async function requestPersistence(): Promise<void> {
 
 /** 空のプロジェクトを作り、その id を返す */
 export async function createBlankProject(params: { name: string; mode: EditorMode; folder?: string }): Promise<string> {
-	// main.typ には既定フォントの指定だけを書く（すべて「指定しない」なら空）
+	// main.typ には既定フォントの指定を書く（すべて「指定しない」なら省く）
 	const preamble = buildFontPreamble(preferences.defaultFonts);
+	// スライドは本文がないと指定が 1 枚目に入ってしまうので、見出しも書いておく
+	const body = params.mode === 'slide' ? `= ${t('スライド {n}', { n: 1 })}` : '';
+	const content = [preamble, body].filter(Boolean).join('\n\n');
 	const created = await projectRepo.createProject(
 		params.name.trim() || t('無題のプロジェクト'),
-		[{ path: 'main.typ', kind: 'text', content: preamble ? `${preamble}\n` : '', updatedAt: Date.now() }],
+		[{ path: 'main.typ', kind: 'text', content: content ? `${content}\n` : '', updatedAt: Date.now() }],
 		{
 			mode: params.mode,
 			slideAspect: params.mode === 'slide' ? '16:9' : undefined,

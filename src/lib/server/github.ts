@@ -41,6 +41,11 @@ async function githubRequest<T>(
 	path: string,
 	init: RequestInit = {}
 ): Promise<T> {
+	// fetch は `.` `..` を解決するため、残っていると意図しない API を呼んでしまう
+	if (path.split('?')[0].split('/').some((s) => s === '.' || s === '..')) {
+		throw new GitHubApiError(400, 'リポジトリ名またはブランチ名が不正です。');
+	}
+
 	const res = await fetch(`https://api.github.com${path}`, {
 		...init,
 		headers: {
@@ -354,7 +359,8 @@ export async function pushProjectFilesToGitHub(
 
 	if (remoteHeadSha) {
 		// 既知の lastCommitSha とリモート HEAD が不一致なら競合
-		if (params.lastCommitSha && remoteHeadSha !== params.lastCommitSha && !params.force) {
+		// 空リポジトリの HEAD は直前に自分で作ったコミットなので、競合とみなさない
+		if (!isEmptyRepo && params.lastCommitSha && remoteHeadSha !== params.lastCommitSha && !params.force) {
 			return {
 				status: 'conflict',
 				reason: 'remote_ahead',
@@ -388,7 +394,7 @@ export async function pushProjectFilesToGitHub(
 		}
 
 		// 初回 Push（lastCommitSha === null）時に配置先に同名ファイルが存在する場合は競合確認
-		if (!params.lastCommitSha && !params.force) {
+		if (!isEmptyRepo && !params.lastCommitSha && !params.force) {
 			const existingSet = new Set(existingUnderTarget);
 			const conflictingFiles = normalizedFiles
 				.filter((f) => existingSet.has(f.repoPath))

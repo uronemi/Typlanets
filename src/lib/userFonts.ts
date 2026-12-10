@@ -1,9 +1,9 @@
 import { t } from '#lib/ui/i18n.svelte.ts';
-import { DISTRIBUTED_FONTS, type DistributedFontEntry } from './fontCatalog';
+import { DISTRIBUTED_FONTS, parseFontCategory, type CatalogFontCategory, type DistributedFontEntry } from './fontCatalog';
 import { FONT_FILE_RE, readFamilyName, readFamilyNames } from './fontName';
 import { openCachedDb } from './storage/idb';
 
-export type FontCategory = 'latin' | 'ja' | 'math';
+export type FontCategory = CatalogFontCategory;
 export type UserFontSource = 'local' | 'catalog';
 
 export type UserFont = {
@@ -28,6 +28,7 @@ interface ServerResidentFont {
 	catalogVersion: string | null;
 	familyName: string;
 	displayLabel: string;
+	category?: string;
 	fileName: string | null;
 	r2Key: string | null;
 	byteSize: number;
@@ -64,7 +65,7 @@ export async function listUserFonts(): Promise<UserFont[]> {
 		req.onsuccess = () => {
 			const items = (req.result as UserFont[]).map((f) => ({
 				...f,
-				category: f.category ?? 'latin',
+				category: parseFontCategory(f.category),
 				source: f.source ?? 'local'
 			}));
 			items.sort((a, b) => a.createdAt - b.createdAt);
@@ -105,9 +106,14 @@ export async function syncResidentFontsWithCloud(): Promise<UserFont[]> {
 		const tx = db.transaction(STORE_NAME, 'readwrite');
 		const store = tx.objectStore(STORE_NAME);
 		for (const item of localItems) {
-			if (item.source === 'local' && item.cloudId && !activeUploadIds.has(item.cloudId)) {
+			if (item.source !== 'local' || !item.cloudId) continue;
+			if (!activeUploadIds.has(item.cloudId)) {
 				store.delete(item.id);
+				continue;
 			}
+			// 分類がサーバーと違うキャッシュは、取り直さずに直す（category を返さない応答は無視する）
+			const category = serverFonts.find((f) => f.id === item.cloudId)?.category;
+			if (category && category !== item.category) store.put({ ...item, category: parseFontCategory(category) });
 		}
 		tx.oncomplete = () => resolve();
 		tx.onerror = () => reject(tx.error);
@@ -130,7 +136,7 @@ export async function syncResidentFontsWithCloud(): Promise<UserFont[]> {
 						id: `cloud:${sf.id}`,
 						cloudId: sf.id,
 						family: sf.familyName,
-						category: 'latin',
+						category: parseFontCategory(sf.category),
 						fileName: sf.fileName ?? `${sf.familyName}.ttf`,
 						size: bytes.byteLength,
 						bytes,
@@ -152,10 +158,11 @@ export function familiesOf(font: UserFont): string[] {
 }
 
 /** サーバー（R2）にアップロードして常駐登録する。失敗は例外にする */
-async function uploadResidentFont(file: File, family: string): Promise<{ id: string; familyName: string }> {
+async function uploadResidentFont(file: File, family: string, category: FontCategory): Promise<{ id: string; familyName: string }> {
 	const fd = new FormData();
 	fd.append('file', file);
 	fd.append('familyName', family);
+	fd.append('category', category);
 	let res: Response;
 	try {
 		res = await fetch('/api/fonts/resident/upload', { method: 'POST', body: fd });
@@ -186,7 +193,7 @@ export async function addUserFont(file: File, category: FontCategory, { sync }: 
 			? crypto.randomUUID()
 			: `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
-	const uploaded = sync ? await uploadResidentFont(file, family) : undefined;
+	const uploaded = sync ? await uploadResidentFont(file, family, category) : undefined;
 	const cloudId = uploaded?.id;
 
 	const item: UserFont = {
@@ -211,7 +218,7 @@ async function installDistributedFont(entry: DistributedFontEntry): Promise<User
 
 	for (let i = 0; i < entry.files.length; i++) {
 		const file = entry.files[i];
-		const url = `/api/fonts/${encodeURIComponent(entry.id)}/${encodeURIComponent(file.fileName)}`;
+		const url = `/api/fonts/${encodeURIComponent(entry.id)}/${encodeURIComponent(file.fileName)}?v=${encodeURIComponent(entry.version)}`;
 		const res = await fetch(url);
 		if (!res.ok) {
 			let detail = `HTTP ${res.status}`;
@@ -260,25 +267,6 @@ async function installDistributedFont(entry: DistributedFontEntry): Promise<User
 	});
 
 	return fetchedItems;
-}
-
-export async function updateUserFont(
-	id: string,
-	patch: Partial<Pick<UserFont, 'family' | 'category'>>
-): Promise<void> {
-	const db = await openDb();
-	await new Promise<void>((resolve, reject) => {
-		const tx = db.transaction(STORE_NAME, 'readwrite');
-		const store = tx.objectStore(STORE_NAME);
-		const getReq = store.get(id);
-		getReq.onsuccess = () => {
-			const current = getReq.result as UserFont | undefined;
-			if (!current) return;
-			store.put({ ...current, ...patch });
-		};
-		tx.oncomplete = () => resolve();
-		tx.onerror = () => reject(tx.error);
-	});
 }
 
 /** サーバー（R2）の常駐登録を削除する。すでにない場合（404）は成功とみなし、それ以外の失敗は例外にする */

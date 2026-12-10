@@ -94,6 +94,7 @@
 	}
 
 	function onTouchStart(e: TouchEvent) {
+		wake();
 		touchStartX = e.touches[0]?.clientX ?? 0;
 		touchStartY = e.touches[0]?.clientY ?? 0;
 	}

@@ -1,6 +1,8 @@
 import { t } from '#lib/ui/i18n.svelte.ts';
 import { ensureCatalogFontsFor, getUserFontBytes } from './userFonts';
 import { listGlobalPreloadFiles } from './preloadFiles';
+import { hasRemoteRefs, resolveRemoteFiles } from './remoteImports';
+import { loadRemote } from './remoteCache';
 import type { ProjectFile } from './storage/types';
 import { insertSlideMarkers, parseSlides, slideStartPages, SLIDE_MARKER_LABEL, type MarkerInsert } from './slideParser';
 
@@ -39,7 +41,7 @@ export async function resetTypst(): Promise<void> {
  * typst.ts を更新したときは `npm run wasm` で作り直すこと。
  */
 async function loadCompilerWasm(): Promise<Response> {
-  const res = await fetch('/wasm/typst_ts_web_compiler_bg.wasm.gz');
+  const res = await fetch(`/wasm/typst_ts_web_compiler_bg.wasm.gz?v=${__TYPST_VERSION__}`);
   if (!res.ok) throw new Error(t`コンパイラの読み込みに失敗しました（HTTP ${res.status}）`);
   const bytes = new Uint8Array(await res.arrayBuffer());
   const isGzip = bytes[0] === 0x1f && bytes[1] === 0x8b;
@@ -91,7 +93,7 @@ async function initTypst() {
     beforeBuild: [loadFonts(['/fonts/ipaexg.ttf', '/fonts/ipaexm.ttf', ...userFonts])]
   });
   instance.setRendererInitOptions({
-    getModule: () => '/wasm/typst_ts_renderer_bg.wasm'
+    getModule: () => `/wasm/typst_ts_renderer_bg.wasm?v=${__TYPST_VERSION__}`
   });
   return instance;
 }
@@ -118,8 +120,9 @@ export type CompileResult =
       diagnostics: Diagnostic[];
       /** trackSlides 指定時のみ。各スライド（カード）の開始ページ（0 始まり） */
       slideStarts?: number[];
+      usesUrls?: boolean;
     }
-  | { ok: false; error: string; diagnostics: Diagnostic[] };
+  | { ok: false; error: string; diagnostics: Diagnostic[]; usesUrls?: boolean };
 
 export type PdfResult = { ok: true; pdf: Uint8Array } | { ok: false; error: string };
 
@@ -203,7 +206,7 @@ async function syncFiles(compiler: TypstCompilerLike, files: ProjectFile[]): Pro
 }
 
 // グローバルプリロード → プロジェクトプリロード → 通常ファイル の優先度でマージする
-async function mergeFiles(input: CompileInput): Promise<{ files: ProjectFile[]; tracking: SlideTracking | null }> {
+async function mergeFiles(input: CompileInput): Promise<{ files: ProjectFile[]; tracking: SlideTracking | null; usesUrls: boolean }> {
   let globalFiles: ProjectFile[] = [];
   try {
     globalFiles = await listGlobalPreloadFiles();
@@ -213,6 +216,10 @@ async function mergeFiles(input: CompileInput): Promise<{ files: ProjectFile[]; 
   for (const f of globalFiles) merged.set(f.path, f);
   for (const f of input.preloadFiles ?? []) merged.set(f.path, f);
   for (const f of input.files) merged.set(f.path, f);
+  // ソースが URL で参照しているファイル（GitHub）を取得して載せる
+  const own = [...merged.values()];
+  const usesUrls = hasRemoteRefs(own.flatMap((f) => (f.kind === 'text' ? [f.content] : [])));
+  for (const f of await resolveRemoteFiles(own, loadRemote)) merged.set(f.path, f);
 
   let tracking: SlideTracking | null = null;
   const entry = merged.get(input.entryFile);
@@ -236,7 +243,7 @@ async function mergeFiles(input: CompileInput): Promise<{ files: ProjectFile[]; 
       updatedAt: 0
     });
   }
-  return { files: Array.from(merged.values()), tracking };
+  return { files: Array.from(merged.values()), tracking, usesUrls };
 }
 
 function countSlides(source: string): number {
@@ -309,7 +316,7 @@ function parseDiagnostic(raw: Partial<Record<'range' | 'severity' | 'path' | 'me
 function friendlyMessage(message: string): string {
   // 存在しないファイルは「プロジェクト外へのアクセス」として報告される
   if (message.startsWith('failed to load file (access denied)')) {
-    return t('ファイルが見つかりません。パスと、プリロード・共通テンプレートにファイルがあるかを確認してください。');
+    return t('ファイルが見つかりません。パスと、プリロード・共通テンプレートにファイルがあるかを確認してください。URL の場合は、公開されている GitHub のファイルかを確認してください。');
   }
   const version = message.match(/package requires Typst ([\d.]+) or newer \(current version is ([\d.]+)\)/);
   if (version) {
@@ -335,20 +342,20 @@ let previewGeneration = 0;
  * 新しいフォントを取得したときは、そのフォントを読み込むよう typst を作り直す。
  */
 async function prepare(input: CompileInput) {
-  const { files: allFiles, tracking } = await mergeFiles(input);
+  const { files: allFiles, tracking, usesUrls } = await mergeFiles(input);
   const texts = allFiles.flatMap((f) => (f.kind === 'text' ? [f.content] : []));
   if (await ensureCatalogFontsFor(texts)) {
     typstPromise = null;
     mounted.clear();
   }
-  return { typst: await getTypst(), allFiles, tracking };
+  return { typst: await getTypst(), allFiles, tracking, usesUrls };
 }
 
 async function runSvgCompile(input: CompileInput, isStale: () => boolean): Promise<CompileResult | null> {
   if (isStale()) return null;
   try {
     const prepared = await prepare(input);
-    const { typst } = prepared;
+    const { typst, usesUrls } = prepared;
     let { allFiles, tracking } = prepared;
     if (isStale()) return null;
     const compiler = await typst.getCompiler();
@@ -388,11 +395,11 @@ async function runSvgCompile(input: CompileInput, isStale: () => boolean): Promi
         const count = tracking?.slideCount ?? (entry?.kind === 'text' ? countSlides(entry.content) : 0);
         slideStarts = slideStartPages(count, found);
       }
-      return { ok: true, svg, diagnostics, slideStarts };
+      return { ok: true, svg, diagnostics, slideStarts, usesUrls };
     }
 
     const error = diagnostics.length > 0 ? formatDiagnostics(diagnostics) : t('コンパイルに失敗しました。');
-    return { ok: false, error, diagnostics };
+    return { ok: false, error, diagnostics, usesUrls };
   } catch (e) {
     if (isStale()) return null;
     return { ok: false, error: String(e), diagnostics: [] };

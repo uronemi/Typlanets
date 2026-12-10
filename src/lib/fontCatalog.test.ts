@@ -3,6 +3,7 @@ import {
 	INITIAL_DEFAULT_FONTS,
 	buildFontPreamble,
 	normalizeFontName,
+	parseFontCategory,
 	parseDefaultFonts,
 	validateDefaultFonts
 } from './fontCatalog';
@@ -20,9 +21,9 @@ describe('buildFontPreamble', () => {
 		);
 	});
 
-	it('和文だけ: 英字は Typst の標準書体のまま', () => {
+	it('和文だけ: 指定していない英文フォントは書かない', () => {
 		expect(buildFontPreamble({ latin: null, ja: 'IPAexMincho', math: null })).toBe(
-			'#set text(font: ("Libertinus Serif", "IPAexMincho"))'
+			'#set text(font: "IPAexMincho")'
 		);
 	});
 
@@ -46,6 +47,12 @@ describe('buildFontPreamble', () => {
 });
 
 describe('既定フォントの検証・読み込み', () => {
+	it('初期値は英文を Typst の標準書体にする', () => {
+		expect(buildFontPreamble(INITIAL_DEFAULT_FONTS)).toBe(
+			'#set text(font: ((name: "Libertinus Serif", covers: "latin-in-cjk"), "IPAexMincho"))'
+		);
+	});
+
 	it('normalizeFontName: 空は null、不正な文字は例外', () => {
 		expect(normalizeFontName('  ')).toBeNull();
 		expect(normalizeFontName(' Noto Serif JP ')).toBe('Noto Serif JP');
@@ -64,5 +71,14 @@ describe('既定フォントの検証・読み込み', () => {
 		expect(parseDefaultFonts('{broken')).toEqual(INITIAL_DEFAULT_FONTS);
 		expect(parseDefaultFonts('{"latin":"A","ja":null,"math":null}')).toEqual({ latin: 'A', ja: null, math: null });
 		expect(parseDefaultFonts({ latin: 'a"b' })).toEqual(INITIAL_DEFAULT_FONTS);
+	});
+});
+
+describe('parseFontCategory', () => {
+	it('不明な値と欠落は英文にする', () => {
+		expect(parseFontCategory('ja')).toBe('ja');
+		expect(parseFontCategory('math')).toBe('math');
+		expect(parseFontCategory('x')).toBe('latin');
+		expect(parseFontCategory(null)).toBe('latin');
 	});
 });

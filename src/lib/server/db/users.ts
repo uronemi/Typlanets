@@ -88,7 +88,3 @@ export async function updateUserSettings(
 		defaultFonts: nextFonts
 	};
 }
-
-export async function updateDefaultAutoPush(userId: string, enabled: boolean): Promise<void> {
-	await updateUserSettings(userId, { defaultAutoPush: enabled });
-}

@@ -4,7 +4,7 @@
 
 **Typlanets** is a web app for writing [Typst](https://typst.app/) documents and slides right in your browser. Nothing to install, and no account required to get started.
 
-> 🌐 **https://typlanets.uronemi.workers.dev/**
+> 🌐 **https://typlanets.urone.me/**
 
 ## Getting started
 

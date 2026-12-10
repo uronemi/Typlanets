@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { t } from '#lib/ui/i18n.svelte.ts';
+	import { t, dateLocale } from '#lib/ui/i18n.svelte.ts';
 	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -402,7 +402,7 @@
 		if (session.state.authenticated) {
 			if (link) items.push({ label: t('GitHub に Push'), icon: Upload, onSelect: () => push(p) });
 			items.push({
-				label: link ? 'GitHub 連携の設定' : t('GitHub リポジトリに紐づける'),
+				label: link ? t('GitHub 連携の設定') : t('GitHub リポジトリに紐づける'),
 				icon: link ? Settings2 : Github,
 				onSelect: () => (linkingProject = p)
 			});
@@ -417,7 +417,7 @@
 		if (diff < 3600) return t`${Math.floor(diff / 60)} 分前`;
 		if (diff < 86400) return t`${Math.floor(diff / 3600)} 時間前`;
 		if (diff < 86400 * 7) return t`${Math.floor(diff / 86400)} 日前`;
-		return new Date(ts).toLocaleDateString('ja-JP', { year: 'numeric', month: 'short', day: 'numeric' });
+		return new Date(ts).toLocaleDateString(dateLocale(), { year: 'numeric', month: 'short', day: 'numeric' });
 	}
 </script>
 
@@ -732,6 +732,7 @@
 	}
 
 	.intro-signin {
+		white-space: nowrap;
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
@@ -750,6 +751,7 @@
 	}
 
 	.intro-dismiss {
+		white-space: nowrap;
 		height: var(--control-h);
 		padding: 0 10px;
 		border: none;

@@ -6,7 +6,7 @@
 	import Button from '#lib/ui/Button.svelte';
 
 	const title = $derived(
-		page.status === 404 ? 'ページが見つかりません' : page.status >= 500 ? 'エラーが発生しました' : t('アクセスできません')
+		page.status === 404 ? t('ページが見つかりません') : page.status >= 500 ? t('エラーが発生しました') : t('アクセスできません')
 	);
 </script>
 

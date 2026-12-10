@@ -79,6 +79,9 @@ export function parseTar(buf: Uint8Array, options: ExtractOptions = {}): TarEntr
     const magic = readString(buf, offset + 257, 6);
     const ustarPrefix = magic.startsWith('ustar') ? readString(buf, offset + 345, 155) : '';
     const dataStart = offset + BLOCK;
+    if (!Number.isInteger(size) || size < 0 || dataStart + size > buf.length) {
+      throw new Error(t('アーカイブが壊れています。'));
+    }
     const data = buf.subarray(dataStart, dataStart + size);
     offset = dataStart + Math.ceil(size / BLOCK) * BLOCK;
 
@@ -124,14 +127,29 @@ export function parseTar(buf: Uint8Array, options: ExtractOptions = {}): TarEntr
   return entries;
 }
 
+/** 展開後の大きさの上限。圧縮率の高いアーカイブでメモリを使い切らないようにする */
+const MAX_UNPACKED_BYTES = 200 * 1024 * 1024;
+
 /** gzip 圧縮されたストリームを展開して tar として解析する */
 export async function extractTarGz(
   stream: ReadableStream<Uint8Array>,
-  options: ExtractOptions = {}
+  options: ExtractOptions = {},
+  maxUnpackedBytes = MAX_UNPACKED_BYTES
 ): Promise<TarEntry[]> {
-  const decompressed = stream.pipeThrough(
-    new DecompressionStream('gzip') as unknown as ReadableWritablePair<Uint8Array, Uint8Array>
-  );
+  let unpacked = 0;
+  const limiter = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      unpacked += chunk.byteLength;
+      if (unpacked > maxUnpackedBytes) {
+        controller.error(new TarballLimitError(t('展開後のサイズが大きすぎます。')));
+        return;
+      }
+      controller.enqueue(chunk);
+    }
+  });
+  const decompressed = stream
+    .pipeThrough(new DecompressionStream('gzip') as unknown as ReadableWritablePair<Uint8Array, Uint8Array>)
+    .pipeThrough(limiter);
   const buf = new Uint8Array(await new Response(decompressed).arrayBuffer());
   return parseTar(buf, options);
 }

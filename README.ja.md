@@ -4,7 +4,7 @@
 
 **Typlanets** は、[Typst](https://typst.app/) の文書やスライドをブラウザだけで作成できる Web アプリです。インストールやアカウント登録は不要で、すぐに使い始められます。
 
-> 🌐 **https://typlanets.uronemi.workers.dev/**
+> 🌐 **https://typlanets.urone.me/**
 
 ## 使い方
 

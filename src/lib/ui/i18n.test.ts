@@ -31,3 +31,22 @@ describe('t', () => {
 		}
 	});
 });
+
+describe('辞書の漏れ', () => {
+	const sources = import.meta.glob<string>(['/src/**/*.{ts,svelte}', '!/src/**/*.test.ts', '!/src/lib/ui/i18n*.ts'], {
+		query: '?raw',
+		import: 'default',
+		eager: true
+	});
+
+	it("t('…') の原文はすべて英語の辞書にある", () => {
+		const missing = new Set<string>();
+		for (const source of Object.values(sources)) {
+			for (const m of source.matchAll(/(?<![\w.])t\('((?:[^'\\\n]|\\.)*)'/g)) {
+				const key = m[1].replace(/\\(.)/g, '$1');
+				if (/[^\x00-\x7f]/.test(key) && !(key in en)) missing.add(key);
+			}
+		}
+		expect([...missing]).toEqual([]);
+	});
+});

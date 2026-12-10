@@ -1,8 +1,14 @@
+import { readFileSync } from 'node:fs';
 import adapter from '@sveltejs/adapter-cloudflare';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
 
+const typstVersion: string = JSON.parse(readFileSync('package.json', 'utf8')).dependencies['@myriaddreamin/typst.ts']
+	?? JSON.parse(readFileSync('package.json', 'utf8')).devDependencies['@myriaddreamin/typst.ts'];
+
 export default defineConfig({
+	// WASM の URL に付ける版（Service Worker が古いファイルを返し続けないようにする）
+	define: { __TYPST_VERSION__: JSON.stringify(typstVersion) },
 	plugins: [
 		sveltekit({
 			compilerOptions: {

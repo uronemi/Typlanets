@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { t } from '#lib/ui/i18n.svelte.ts';
+	import { t, dateLocale } from '#lib/ui/i18n.svelte.ts';
 	import {
 		ExternalLink,
 		GitBranch,
@@ -41,7 +41,7 @@
 		if (diff < 60) return t('たった今');
 		if (diff < 3600) return t`${Math.floor(diff / 60)} 分前`;
 		if (diff < 86400) return t`${Math.floor(diff / 3600)} 時間前`;
-		return d.toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+		return d.toLocaleString(dateLocale(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 	}
 
 	async function changeAutoPush(e: Event) {

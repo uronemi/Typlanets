@@ -91,3 +91,10 @@ describe('parseTar', () => {
     expect(entries).toHaveLength(3);
   });
 });
+
+describe('展開の上限', () => {
+	it('展開後の大きさが上限を超えたら中断する', async () => {
+		const stream = new Blob([new Uint8Array(64 * 1024)]).stream().pipeThrough(new CompressionStream('gzip'));
+		await expect(extractTarGz(stream, {}, 1024)).rejects.toThrow('展開後のサイズ');
+	});
+});

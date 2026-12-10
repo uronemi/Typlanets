@@ -43,6 +43,8 @@
 	/** 追加するフォントの保存先。保存せず、毎回サーバーに送らない側から始める */
 	let target = $state<'local' | 'sync'>('local');
 	let dragOver = $state(false);
+	/** 追加するフォントの分類（ファイル選択とドロップの両方に使う） */
+	let addCategory = $state<CatalogFontCategory>('latin');
 	let copied = $state('');
 	let savingDefault = $state(false);
 	/** 「フォント名を直接入力」を開いている分類と、その入力中の値 */
@@ -147,7 +149,7 @@
 	async function removeUploaded(font: UserFont) {
 		const ok = await dialogs.confirm({
 			title: t`「${font.family}」を削除しますか？`,
-			message: font.cloudId ? 'サーバーに保存したコピーも削除され、他の端末でも使えなくなります。' : undefined,
+			message: font.cloudId ? t('サーバーに保存したコピーも削除され、他の端末でも使えなくなります。') : undefined,
 			confirmLabel: t('削除'),
 			danger: true
 		});
@@ -178,6 +180,7 @@
 	async function addFonts(files: File[]) {
 		if (files.length === 0 || uploading) return;
 		const sync = session.state.authenticated && target === 'sync';
+		const category = addCategory;
 		uploading = true;
 		const added: string[] = [];
 		try {
@@ -193,7 +196,7 @@
 			if (usable.length === 0 || (sync && !(await confirmSync(usable)))) return;
 			for (const file of usable) {
 				try {
-					added.push((await addUserFont(file, 'latin', { sync })).family);
+					added.push((await addUserFont(file, category, { sync })).family);
 				} catch (err) {
 					toast.error(t`${file.name}: ${err instanceof Error ? err.message : t('追加に失敗しました。')}`);
 				}
@@ -351,6 +354,7 @@
 						<button type="button" class="font-name" onclick={() => copy(f.family)} title={t('フォント名をコピー')}>
 							<span class="label">{f.label}</span>
 							<code>{f.family}</code>
+							<span class="note">{KIND_ROWS.find((k) => k.category === f.category)?.label}</span>
 							{#if f.note}<span class="note">{f.note}</span>{/if}
 							{#if copied === f.family}<Check size={13} aria-label={t('コピーしました')} />{:else}<Copy size={13} aria-hidden={true} />{/if}
 						</button>
@@ -378,6 +382,14 @@
 					]}
 				/>
 			{/if}
+			<SegmentedControl
+				label={t('追加するフォントの分類')}
+				size="sm"
+				value={addCategory}
+				onChange={(v) => (addCategory = v)}
+				disabled={uploading}
+				options={KIND_ROWS.map((k) => ({ value: k.category, label: k.label }))}
+			/>
 			<input bind:this={fileInput} type="file" accept=".ttf,.otf,.ttc,.otc" multiple hidden onchange={onFileChange} />
 			<Button size="sm" icon={Upload} loading={uploading} onclick={() => fileInput?.click()}>
 				{t('手持ちのフォントを追加（.ttf / .otf / .ttc / .otc）')}

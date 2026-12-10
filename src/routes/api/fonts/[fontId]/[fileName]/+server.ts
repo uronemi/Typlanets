@@ -27,8 +27,7 @@ export const GET: RequestHandler = async ({ params }) => {
     // 1. R2 キャッシュを確認
     const cached = await bucket.get(file.r2Key);
     if (cached) {
-      const data = await cached.arrayBuffer();
-      return new Response(data, {
+      return new Response(cached.body, {
         status: 200,
         headers: {
           'Content-Type': file.contentType,

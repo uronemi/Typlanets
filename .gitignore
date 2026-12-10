@@ -26,3 +26,4 @@ vite.config.ts.timestamp-*
 !.dev.vars.example
 archive
 template.typ
+docs/ai

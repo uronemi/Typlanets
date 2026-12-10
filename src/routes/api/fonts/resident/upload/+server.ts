@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { json } from '@sveltejs/kit';
 import { FONT_FILE_RE, fontContentType, readFamilyName } from '#lib/fontName.ts';
-import { normalizeFontName } from '#lib/fontCatalog.ts';
+import { normalizeFontName, parseFontCategory } from '#lib/fontCatalog.ts';
 import { getUserUploadedFontTotalBytes, insertUploadedResidentFont } from '#lib/server/db/fonts.ts';
 import type { RequestHandler } from './$types';
 
@@ -75,6 +75,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			userId: locals.user.id,
 			familyName,
 			displayLabel: familyName,
+			category: parseFontCategory(formData.get('category')),
 			fileName: file.name,
 			r2Key,
 			byteSize: bytes.byteLength

@@ -76,6 +76,7 @@
 		color: var(--on-sky-muted);
 		font-weight: 500;
 		text-decoration: none;
+		white-space: nowrap;
 	}
 
 	.nav-link:hover {
@@ -104,11 +105,21 @@
 
 	@media (max-width: 560px) {
 		.inner {
-			gap: 12px;
+			gap: 8px;
 			padding: 0 12px;
+		}
+		.nav-link {
+			padding: 0 6px;
 		}
 		.brand :global(.word) {
 			display: none;
+		}
+	}
+
+	@media (max-width: 360px) {
+		.inner {
+			gap: 2px;
+			padding: 0 6px;
 		}
 	}
 </style>

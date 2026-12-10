@@ -145,3 +145,12 @@ export async function publishArtifact(payload: PublishArtifactPayload): Promise<
 	const body = (await response.json()) as { artifact: PublishArtifactResult };
   return body.artifact;
 }
+export type ExpiryChoice = 'keep' | 'never' | '1d' | '7d' | '30d';
+
+/** 選んだ有効期限を日時にする（keep は今の期限のまま） */
+export function expiresAtFor(choice: ExpiryChoice, current: string | null | undefined, now = Date.now()): string | null {
+	if (choice === 'keep') return current ?? null;
+	if (choice === 'never') return null;
+	const days = choice === '1d' ? 1 : choice === '7d' ? 7 : 30;
+	return new Date(now + days * 24 * 60 * 60 * 1000).toISOString();
+}

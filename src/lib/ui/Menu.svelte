@@ -44,7 +44,9 @@
 		const menuH = menu?.offsetHeight ?? 0;
 		const below = r.bottom + 4;
 		const top = below + menuH > window.innerHeight - 8 ? Math.max(8, r.top - menuH - 4) : below;
-		pos = { top, left: r.left, right: window.innerWidth - r.right };
+		const maxOffset = Math.max(8, window.innerWidth - (menu?.offsetWidth ?? 0) - 8);
+		const clamp = (v: number) => Math.min(Math.max(8, v), maxOffset);
+		pos = { top, left: clamp(r.left), right: clamp(window.innerWidth - r.right) };
 	}
 
 	async function show(focusFirst = false) {

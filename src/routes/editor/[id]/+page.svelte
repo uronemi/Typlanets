@@ -2,7 +2,7 @@
 	import { t } from '#lib/ui/i18n.svelte.ts';
 	import { onMount, tick, untrack } from 'svelte';
 	import { beforeNavigate, goto } from '$app/navigation';
-	import { Code, Copy, Download, Ellipsis, Eye, FileUp, Files, LayoutList, House, Search } from '@lucide/svelte';
+	import { Code, Copy, Download, Ellipsis, Eye, FileText, FileUp, Files, LayoutList, House, Presentation, Search } from '@lucide/svelte';
 	import Editor from '#lib/components/Editor.svelte';
 	import Button from '#lib/ui/Button.svelte';
 	import Modal from '#lib/ui/Modal.svelte';
@@ -11,6 +11,7 @@
 	import Spinner from '#lib/ui/Spinner.svelte';
 	import { toast } from '#lib/ui/toast.svelte.ts';
 	import { compilePdf, compilePreview, compileSvg, resetTypst, type Diagnostic } from '#lib/compiler.ts';
+	import { refreshRemote } from '#lib/remoteCache.ts';
 	import { session as auth } from '#lib/client/session.svelte.ts';
 	import { sync as cloud } from '#lib/client/sync.svelte.ts';
 	import { projectRepo } from '#lib/storage/index.ts';
@@ -56,6 +57,8 @@
 	let error = $state('');
 	let diagnostics = $state<Diagnostic[]>([]);
 	let compiling = $state(false);
+	// プロジェクト・プリロード・共通テンプレートのどこかが URL を参照しているか
+	let usesUrls = $state(false);
 	let fontVersion = $state(0);
 	// 別タブで共通テンプレートが編集された場合に備え、タブに戻ったら再コンパイルする
 	let refreshVersion = $state(0);
@@ -87,6 +90,11 @@
 		slideStarts.map((start, i) => (i + 1 < slideStarts.length ? slideStarts[i + 1] : slidePages.length) - start)
 	);
 
+	function refetchUrls() {
+		refreshRemote();
+		refreshVersion += 1;
+	}
+
 	function splitPages(raw: string): string[] {
 		try {
 			return extractPagesFromTypstSvg(raw);
@@ -107,7 +115,10 @@
 		const mq = window.matchMedia('(max-width: 900px)');
 		isNarrow = mq.matches;
 		if (isNarrow) sidebarOpen = false;
-		const onMq = (e: MediaQueryListEvent) => (isNarrow = e.matches);
+		const onMq = (e: MediaQueryListEvent) => {
+			isNarrow = e.matches;
+			if (isNarrow) sidebarOpen = false;
+		};
 		mq.addEventListener('change', onMq);
 
 		cloud.start();
@@ -210,6 +221,7 @@
 			if (!result) return; // より新しい要求がある
 			compiling = false;
 			diagnostics = result.diagnostics;
+			usesUrls = result.usesUrls ?? usesUrls;
 			if (result.ok) {
 				svg = result.svg;
 				slideStarts = result.slideStarts ?? [];
@@ -387,14 +399,32 @@
 		}
 	}
 
-	const fileMenu = $derived<MenuItem[]>(
-		isText
+	// 狭い画面ではヘッダーのモード切替を出さないので、ここから切り替える
+	const modeItems = $derived<MenuItem[]>(
+		!isNarrow
+			? []
+			: project.mode === 'pdf'
+				? [{ label: t('スライドに切り替え'), icon: Presentation, onSelect: () => project.setMode('slide') }]
+				: [{ label: t('ドキュメントに切り替え'), icon: FileText, onSelect: () => project.setMode('pdf') }]
+	);
+
+	const fileMenu = $derived<MenuItem[]>([
+		...modeItems,
+		...(isText
 			? [
 					{ label: t('ファイルから読み込んで置き換え'), icon: FileUp, onSelect: replaceFromFile },
 					{ label: t('ダウンロード'), icon: Download, onSelect: downloadActive }
 				]
-			: [{ label: t('ダウンロード'), icon: Download, onSelect: downloadActive }]
-	);
+			: [{ label: t('ダウンロード'), icon: Download, onSelect: downloadActive }])
+	]);
+
+	// 狭い画面でファイルを選んだら、重なっているサイドバーを閉じる
+	$effect(() => {
+		activeFile?.path;
+		untrack(() => {
+			if (isNarrow) sidebarOpen = false;
+		});
+	});
 
 	/* ---------------- バイナリプレビュー ---------------- */
 
@@ -503,6 +533,7 @@
 			onExportPdf={exportPdf}
 			onShare={() => (publishOpen = true)}
 			onFonts={() => (fontsOpen = true)}
+			onRefreshRemote={usesUrls ? refetchUrls : null}
 			onPush={() => push()}
 			onOpenLinkSettings={() => {
 				githubOpen = false;
@@ -749,6 +780,19 @@
 		grid-template-columns: 1fr;
 	}
 
+	/* サイドバーを閉じると要素自体がなくなるので、列を指定して左に詰まらないようにする */
+	.workspace:not(.narrow) > .code-pane {
+		grid-column: 2;
+	}
+
+	.workspace:not(.narrow) > .splitter {
+		grid-column: 3;
+	}
+
+	.workspace:not(.narrow) > .preview-pane {
+		grid-column: 4;
+	}
+
 	.sidebar {
 		display: flex;
 		flex-direction: column;
@@ -756,6 +800,7 @@
 		min-height: 0;
 		border-right: 1px solid var(--border);
 		overflow: hidden;
+		background: var(--surface-2);
 	}
 
 	.sidebar-tabs {

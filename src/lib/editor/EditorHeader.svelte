@@ -9,7 +9,8 @@
 		Share2,
 		PanelLeft,
 		Type,
-		Loader
+		Loader,
+		RefreshCw
 	} from '@lucide/svelte';
 	import Github from '#lib/ui/GitHubIcon.svelte';
 	import Logo from '#lib/components/Logo.svelte';
@@ -37,6 +38,7 @@
 		onExportPdf,
 		onShare,
 		onFonts,
+		onRefreshRemote,
 		onPush,
 		onOpenLinkSettings
 	}: {
@@ -50,6 +52,8 @@
 		onExportPdf: () => void;
 		onShare: () => void;
 		onFonts: () => void;
+		/** URL を参照していないプロジェクトでは null */
+		onRefreshRemote: (() => void) | null;
 		onPush: () => void;
 		onOpenLinkSettings: () => void;
 	} = $props();
@@ -130,15 +134,25 @@
 			{/snippet}
 			<GitHubPanel {sync} {onPush} {onOpenLinkSettings} />
 		</Popover>
+		{#if onRefreshRemote}
+			<IconButton icon={RefreshCw} label={t('URL のファイルを取り直す')} tone="on-sky" onclick={onRefreshRemote} />
+		{/if}
 		<IconButton icon={Type} label={t('フォント')} tone="on-sky" onclick={onFonts} />
-		<button type="button" class="sky-btn" onclick={onExportPdf} disabled={exportingPdf} title={t('PDF を書き出す (Ctrl+Shift+E)')}>
+		<button type="button" class="sky-btn" onclick={onExportPdf} disabled={exportingPdf} title={t('PDF を書き出す (Ctrl+Shift+E)')} aria-label={t('PDF を書き出す (Ctrl+Shift+E)')}>
 			{#if exportingPdf}<Loader size={14} class="spin" aria-hidden={true} />{:else}<FileDown size={14} aria-hidden={true} />{/if}
 			<span class="hide-sm">PDF</span>
 		</button>
-		<Button variant="primary" size="sm" icon={Share2} onclick={onShare}>
+		<Button
+			variant="primary"
+			size="sm"
+			icon={Share2}
+			onclick={onShare}
+			title={project.publishedArtifact ? t('共有中') : t('共有')}
+			aria-label={project.publishedArtifact ? t('共有中') : t('共有')}
+		>
 			<span class="hide-sm">{project.publishedArtifact ? t('共有中') : t('共有')}</span>
 		</Button>
-		<HeaderControls />
+		<div class="controls"><HeaderControls /></div>
 		<AccountMenu />
 	</div>
 </header>
@@ -146,7 +160,8 @@
 <style>
 	.editor-header {
 		display: grid;
-		grid-template-columns: 1fr auto 1fr;
+		/* 右側は中身より狭くしない（中央に重ねず、左側のプロジェクト名が省略されて譲る） */
+		grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
 		align-items: center;
 		gap: 12px;
 		height: var(--header-h);
@@ -162,6 +177,10 @@
 		align-items: center;
 		gap: 6px;
 		min-width: 0;
+	}
+
+	.left {
+		overflow: hidden;
 	}
 
 	.right {
@@ -307,24 +326,51 @@
 	}
 
 	@media (max-width: 1100px) {
-		.save {
-			display: none;
-		}
-	}
-
-	@media (max-width: 860px) {
-		.editor-header {
-			grid-template-columns: 1fr auto;
-		}
-		.center {
-			display: none;
-		}
+		.save,
 		.gh-label,
 		.hide-sm {
 			display: none;
 		}
+		/* 文字を隠したボタンに余白だけが残らないようにする */
+		.right :global(.label:has(> .hide-sm)) {
+			display: none;
+		}
+	}
+
+	/* 本文側の狭い画面の判定（900px）と揃える。モード切替はファイルのメニューに移る */
+	@media (max-width: 900px) {
+		.editor-header {
+			grid-template-columns: minmax(0, 1fr) auto;
+		}
+		.center {
+			display: none;
+		}
 		.project-name {
 			max-width: 40vw;
+		}
+	}
+	.controls {
+		display: contents;
+	}
+
+	/* スマートフォン幅では、言語とテーマの切替（一覧の画面にもある）を省く */
+	@media (max-width: 560px) {
+		.controls {
+			display: none;
+		}
+		.home > :global(:not(:first-child)) {
+			display: none;
+		}
+		.right :global(.signin span) {
+			display: none;
+		}
+	}
+
+	@media (max-width: 360px) {
+		.editor-header,
+		.left,
+		.right {
+			gap: 3px;
 		}
 	}
 </style>

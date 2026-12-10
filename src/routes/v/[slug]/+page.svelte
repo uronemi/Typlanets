@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { t } from '#lib/ui/i18n.svelte.ts';
+	import { t, dateLocale } from '#lib/ui/i18n.svelte.ts';
 	import {
 		ChevronLeft,
 		ChevronRight,
@@ -94,7 +94,7 @@
 		const d = new Date(iso);
 		return Number.isNaN(d.getTime())
 			? ''
-			: d.toLocaleDateString('ja-JP', { year: 'numeric', month: 'short', day: 'numeric' });
+			: d.toLocaleDateString(dateLocale(), { year: 'numeric', month: 'short', day: 'numeric' });
 	}
 </script>
 

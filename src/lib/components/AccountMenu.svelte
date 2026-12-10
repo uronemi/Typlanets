@@ -48,7 +48,7 @@
 		{/snippet}
 	</Menu>
 {:else}
-	<a class="signin" class:on-sky={onSky} href={session.loginUrl()} data-sveltekit-reload>
+	<a class="signin" class:on-sky={onSky} href={session.loginUrl()} data-sveltekit-reload aria-label={t('サインイン')}>
 		<Github size={15} aria-hidden={true} />
 		<span>{t('サインイン')}</span>
 	</a>
@@ -111,6 +111,8 @@
 		font-weight: 500;
 		font-size: var(--fs-md);
 		text-decoration: none;
+		white-space: nowrap;
+		flex-shrink: 0;
 	}
 
 	.signin.on-sky {
@@ -122,6 +124,13 @@
 	.signin:hover {
 		text-decoration: none;
 		border-color: var(--accent);
+	}
+
+	/* とても狭い画面ではアイコンだけにする */
+	@media (max-width: 400px) {
+		.signin.on-sky span {
+			display: none;
+		}
 	}
 
 	.signin.on-sky:hover {

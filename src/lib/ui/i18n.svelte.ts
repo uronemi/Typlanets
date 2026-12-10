@@ -46,6 +46,11 @@ class I18n {
 
 export const i18n = new I18n();
 
+/** 日付の書式に使う言語タグ */
+export function dateLocale(): string {
+	return i18n.locale === 'ja' ? 'ja-JP' : 'en-US';
+}
+
 /**
  * 翻訳する。
  * - `t('原文')` / `t('原文 {n}', { n })`: `{name}` を params で置き換える

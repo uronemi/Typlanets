@@ -74,6 +74,10 @@ export function parseGitHubInput(
 	}
 
 	const finalBranch = overrides?.branch?.trim() || detectedBranch;
+	// URL に載せると `.` `..` が解決されて、別の API を指せてしまう
+	if ([owner, repo, ...(finalBranch?.split('/') ?? [])].some((s) => s === '.' || s === '..')) {
+		return null;
+	}
 	const rawPath =
 		overrides?.path !== undefined && overrides?.path !== null ? overrides.path : detectedPath;
 	const cleanPath = normalizeRepoSubpath(rawPath);
