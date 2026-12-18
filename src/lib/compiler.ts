@@ -1,5 +1,5 @@
+import { invoke } from '@tauri-apps/api/core';
 import { t } from '#lib/ui/i18n.svelte.ts';
-import { ensureCatalogFontsFor, getUserFontBytes } from './userFonts';
 import { listGlobalPreloadFiles } from './preloadFiles';
 import { hasRemoteRefs, resolveRemoteFiles } from './remoteImports';
 import { loadRemote } from './remoteCache';
@@ -7,96 +7,39 @@ import type { ProjectFile } from './storage/types';
 import { insertSlideMarkers, parseSlides, slideStartPages, SLIDE_MARKER_LABEL, type MarkerInsert } from './slideParser';
 
 /* ------------------------------------------------------------------ */
-/* typst.ts の初期化                                                   */
+/* Rust 側コンパイラとのやり取り                                       */
 /* ------------------------------------------------------------------ */
 
-let typstPromise: Promise<TypstInstance> | null = null;
+type RustDiagnostic = {
+  severity: 'error' | 'warning';
+  message: string;
+  path: string | null;
+  startLine: number;
+  startCol: number;
+  endLine: number;
+  endCol: number;
+};
 
-type TypstInstance = import('@myriaddreamin/typst.ts/contrib/snippet').TypstSnippet;
+type RustCompileOutput = {
+  ok: boolean;
+  pages: string[];
+  diagnostics: RustDiagnostic[];
+  markers: [number, number][];
+};
 
-// typst の初期化は 1 回だけ行い、結果を使い回す（失敗時は次回再試行できるよう破棄する）
-export async function getTypst() {
-  typstPromise ??= initTypst().catch((err) => {
-    typstPromise = null;
-    throw err;
-  });
-  return typstPromise;
-}
+type OverlayRequest = {
+  root: string;
+  main: string;
+  overlay: Record<string, string>;
+  inputs: Record<string, string>;
+  queryLabel?: string;
+};
 
 /**
- * フォント追加・削除後などに typst を作り直す。
- * 次回のコンパイル時に新しいフォント構成で再初期化される。
+ * 互換のためのフック。フォント構成の変更は Rust 側ではアプリの再起動時に反映される。
+ * （ワークスペース内 fonts/ の対応は後続フェーズ）
  */
-export async function resetTypst(): Promise<void> {
-  await enqueue(async () => {
-    typstPromise = null;
-    mounted.clear();
-  });
-}
-
-/**
- * コンパイラの WASM（約 27 MiB）は Cloudflare Workers の静的アセット上限（25 MiB）を超えるため、
- * gzip 圧縮したファイルを配信し、ブラウザ側で展開する。
- * 配信側が Content-Encoding を付けて自動展開済みで届いた場合にも対応する。
- * typst.ts を更新したときは `npm run wasm` で作り直すこと。
- */
-async function loadCompilerWasm(): Promise<Response> {
-  const res = await fetch(`/wasm/typst_ts_web_compiler_bg.wasm.gz?v=${__TYPST_VERSION__}`);
-  if (!res.ok) throw new Error(t`コンパイラの読み込みに失敗しました（HTTP ${res.status}）`);
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  const isGzip = bytes[0] === 0x1f && bytes[1] === 0x8b;
-  const body = isGzip
-    ? new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip') as unknown as ReadableWritablePair<Uint8Array, Uint8Array>)
-    : bytes;
-  return new Response(body, { headers: { 'Content-Type': 'application/wasm' } });
-}
-
-async function initTypst() {
-  const [{ TypstSnippet }, { loadFonts, MemoryAccessModel, FetchPackageRegistry }, userFonts] =
-    await Promise.all([
-      import('@myriaddreamin/typst.ts/contrib/snippet'),
-      import('@myriaddreamin/typst.ts'),
-      getUserFontBytes()
-    ]);
-
-  // @preview パッケージを自前プロキシ（Cloudflare R2 キャッシュ）経由で取得するレジストリ
-  class R2ProxyPackageRegistry extends FetchPackageRegistry {
-    override resolvePath(spec: { namespace: string; name: string; version: string }): string {
-      return `/api/packages/preview/${encodeURIComponent(spec.name)}/${encodeURIComponent(spec.version)}`;
-    }
-
-    override pullPackageData(spec: {
-      namespace: string;
-      name: string;
-      version: string;
-    }): Uint8Array | undefined {
-      try {
-        return super.pullPackageData(spec);
-      } catch {
-        return undefined;
-      }
-    }
-  }
-
-  const accessModel = new MemoryAccessModel();
-  const packageRegistry = new R2ProxyPackageRegistry(accessModel);
-
-  // グローバルの $typst ではなく独立インスタンスを作る（resetTypst でフォント構成を作り直せるように）
-  const instance = new TypstSnippet();
-  instance.use(
-    TypstSnippet.withAccessModel(accessModel),
-    TypstSnippet.withPackageRegistry(packageRegistry)
-  );
-  instance.setCompilerInitOptions({
-    getModule: loadCompilerWasm,
-    // 起動時に読み込むフォント（既定の和文フォント ＋ ユーザー追加フォント）
-    beforeBuild: [loadFonts(['/fonts/ipaexg.ttf', '/fonts/ipaexm.ttf', ...userFonts])]
-  });
-  instance.setRendererInitOptions({
-    getModule: () => `/wasm/typst_ts_renderer_bg.wasm?v=${__TYPST_VERSION__}`
-  });
-  return instance;
-}
+export async function resetTypst(): Promise<void> {}
 
 /* ------------------------------------------------------------------ */
 /* 型                                                                  */
@@ -116,7 +59,8 @@ export type Diagnostic = {
 export type CompileResult =
   | {
       ok: true;
-      svg: string;
+      /** ページごとの独立した SVG */
+      pages: string[];
       diagnostics: Diagnostic[];
       /** trackSlides 指定時のみ。各スライド（カード）の開始ページ（0 始まり） */
       slideStarts?: number[];
@@ -124,12 +68,14 @@ export type CompileResult =
     }
   | { ok: false; error: string; diagnostics: Diagnostic[]; usesUrls?: boolean };
 
-export type PdfResult = { ok: true; pdf: Uint8Array } | { ok: false; error: string };
+export type PdfResult = { ok: true } | { ok: false; error: string };
 
 /** スライドモード時に適用する用紙プリセット（null なら文書側の設定に従う） */
 export type PagePreset = 'presentation-16-9' | 'presentation-4-3' | null;
 
 export interface CompileInput {
+  /** ワークスペースの絶対パス */
+  root: string;
   files: ProjectFile[];
   entryFile: string;
   preloadFiles?: ProjectFile[];
@@ -157,52 +103,58 @@ function enqueue<T>(task: () => Promise<T>): Promise<T> {
 }
 
 /* ------------------------------------------------------------------ */
-/* 仮想ファイルシステムの差分同期                                      */
+/* Rust 側ワークスペースへの引き渡し                                    */
 /* ------------------------------------------------------------------ */
 
-type TypstCompilerLike = {
-  addSource(path: string, content: string): void | Promise<void>;
-  mapShadow(path: string, content: Uint8Array): void | Promise<void>;
-  unmapShadow(path: string): void;
-};
-
-const PROJECT_ROOT = '/project/';
 const WRAPPER_ENTRY = '__typlanets_entry__.typ';
+const toRel = (p: string) => p.replace(/^\/+/, '');
 
-type MountedEntry = { kind: 'text'; content: string } | { kind: 'binary'; ref: Uint8Array; updatedAt: number };
+// ディスクに無い（またはまだ保存されていない）バイナリを Rust 側へ渡す。変更があったときだけ送り直す
+const sentBinaries = new Map<string, Map<string, { ref: Uint8Array; updatedAt: number }>>();
 
-// 仮想パス → 現在マウントしている内容
-const mounted = new Map<string, MountedEntry>();
+function toBase64(bytes: Uint8Array): string {
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  return btoa(bin);
+}
 
-const toVirtualPath = (rel: string) => PROJECT_ROOT + rel.replace(/^\/+/, '');
-
-async function syncFiles(compiler: TypstCompilerLike, files: ProjectFile[]): Promise<void> {
-  const wanted = new Map<string, ProjectFile>();
-  for (const f of files) wanted.set(toVirtualPath(f.path), f);
-
-  // 不要になったファイルを外す
-  for (const vpath of [...mounted.keys()]) {
-    if (!wanted.has(vpath)) {
-      try {
-        compiler.unmapShadow(vpath);
-      } catch {}
-      mounted.delete(vpath);
+async function syncBinaries(root: string, files: ProjectFile[], projectPaths: Set<string>): Promise<void> {
+  // プロジェクト内のバイナリはディスクにあるので送らない。プリロード・共通テンプレート・URL で取得したものだけ送る
+  const wanted = new Map<string, ProjectFile & { kind: 'binary'; content: Uint8Array }>();
+  for (const f of files) {
+    if (f.kind === 'binary' && f.content && !projectPaths.has(f.path)) {
+      wanted.set(toRel(f.path), f as ProjectFile & { kind: 'binary'; content: Uint8Array });
     }
   }
-
-  // 追加・変更されたファイルだけを載せ直す
-  for (const [vpath, f] of wanted) {
-    const prev = mounted.get(vpath);
-    if (f.kind === 'text') {
-      if (prev?.kind === 'text' && prev.content === f.content) continue;
-      await compiler.addSource(vpath, f.content);
-      mounted.set(vpath, { kind: 'text', content: f.content });
-    } else {
-      if (prev?.kind === 'binary' && prev.ref === f.content && prev.updatedAt === f.updatedAt) continue;
-      await compiler.mapShadow(vpath, f.content);
-      mounted.set(vpath, { kind: 'binary', ref: f.content, updatedAt: f.updatedAt });
+  const prev = sentBinaries.get(root) ?? new Map();
+  let same = prev.size === wanted.size;
+  if (same) {
+    for (const [path, f] of wanted) {
+      const p = prev.get(path);
+      if (!p || p.ref !== f.content || p.updatedAt !== f.updatedAt) {
+        same = false;
+        break;
+      }
     }
   }
+  if (same) return;
+  const payload: Record<string, string> = {};
+  const next = new Map<string, { ref: Uint8Array; updatedAt: number }>();
+  for (const [path, f] of wanted) {
+    payload[path] = toBase64(f.content);
+    next.set(path, { ref: f.content, updatedAt: f.updatedAt });
+  }
+  await invoke('set_extra_files', { root, files: payload });
+  sentBinaries.set(root, next);
+}
+
+const projectPathsOf = (input: CompileInput) => new Set(input.files.map((f) => f.path));
+
+function overlayOf(files: ProjectFile[]): Record<string, string> {
+  const overlay: Record<string, string> = {};
+  for (const f of files) if (f.kind === 'text') overlay[toRel(f.path)] = f.content;
+  return overlay;
 }
 
 // グローバルプリロード → プロジェクトプリロード → 通常ファイル の優先度でマージする
@@ -277,7 +229,7 @@ function touchesMarker(diagnostics: Diagnostic[], tracking: SlideTracking): bool
 }
 
 function mainPathOf(input: CompileInput): string {
-  return toVirtualPath(input.pagePreset ? WRAPPER_ENTRY : input.entryFile);
+  return toRel(input.pagePreset ? WRAPPER_ENTRY : input.entryFile);
 }
 
 /* ------------------------------------------------------------------ */
@@ -285,37 +237,24 @@ function mainPathOf(input: CompileInput): string {
 /* ------------------------------------------------------------------ */
 
 /** 内部のラッパーエントリで発生した診断（include のトレース）は利用者のファイルではないので除外する */
-function parseDiagnostics(list: unknown): Diagnostic[] {
-  return Array.isArray(list) ? list.map(parseDiagnostic).filter((d) => d.path !== WRAPPER_ENTRY) : [];
+function toDiagnostics(list: RustDiagnostic[]): Diagnostic[] {
+  return list
+    .map((d): Diagnostic => ({
+      severity: d.severity,
+      message: friendlyMessage(d.message),
+      startLine: d.startLine,
+      startCol: d.startCol,
+      endLine: d.endLine,
+      endCol: d.endCol,
+      range: `${d.startLine - 1}:${d.startCol - 1}-${d.endLine - 1}:${d.endCol - 1}`,
+      path: d.path ?? undefined
+    }))
+    .filter((d) => d.path !== WRAPPER_ENTRY);
 }
 
-// "1:2-1:9"（0 始まり）を 1 始まりの行・列に変換する
-function parseDiagnostic(raw: Partial<Record<'range' | 'severity' | 'path' | 'message', unknown>> | null | undefined): Diagnostic {
-  const range = String(raw?.range ?? '');
-  const m = range.match(/^(\d+):(\d+)-(\d+):(\d+)$/);
-  const startLine = m ? Number(m[1]) + 1 : 1;
-  const startCol = m ? Number(m[2]) + 1 : 1;
-  const endLine = m ? Number(m[3]) + 1 : startLine;
-  const endCol = m ? Number(m[4]) + 1 : startCol;
-  const severity = String(raw?.severity ?? '').toLowerCase() === 'warning' ? 'warning' : 'error';
-  const rawPath = typeof raw?.path === 'string' ? raw.path : undefined;
-  const path = rawPath ? rawPath.replace(/^\/project\//, '').replace(/^\/+/, '') : undefined;
-  return {
-    severity,
-    message: friendlyMessage(String(raw?.message ?? t('不明なエラー'))),
-    startLine,
-    startCol,
-    endLine,
-    endCol,
-    range,
-    path
-  };
-}
-
-// typst.ts の英語メッセージのうち、原因が分かりにくいものを置き換える
+// Typst の英語メッセージのうち、原因が分かりにくいものを置き換える
 function friendlyMessage(message: string): string {
-  // 存在しないファイルは「プロジェクト外へのアクセス」として報告される
-  if (message.startsWith('failed to load file (access denied)')) {
+  if (message.startsWith('file not found')) {
     return t('ファイルが見つかりません。パスと、プリロード・共通テンプレートにファイルがあるかを確認してください。URL の場合は、公開されている GitHub のファイルかを確認してください。');
   }
   const version = message.match(/package requires Typst ([\d.]+) or newer \(current version is ([\d.]+)\)/);
@@ -338,64 +277,55 @@ function formatDiagnostics(diagnostics: Diagnostic[]): string {
 let previewGeneration = 0;
 
 /**
- * キュー内で呼ぶ。ファイルをまとめ、ソースで使われている配布フォントを必要なら取得してから typst を返す。
- * 新しいフォントを取得したときは、そのフォントを読み込むよう typst を作り直す。
+ * IDE 機能（補完・ホバー・定義）用の要求。
+ * スライドの目印やラッパーは付けず、現在の内容そのものを Rust のワールドに渡す。
  */
-async function prepare(input: CompileInput) {
-  const { files: allFiles, tracking, usesUrls } = await mergeFiles(input);
-  const texts = allFiles.flatMap((f) => (f.kind === 'text' ? [f.content] : []));
-  if (await ensureCatalogFontsFor(texts)) {
-    typstPromise = null;
-    mounted.clear();
+export function buildIdeRequest(input: CompileInput): Omit<OverlayRequest, 'queryLabel'> {
+  return {
+    root: input.root,
+    main: toRel(input.entryFile),
+    overlay: overlayOf([...input.files, ...(input.preloadFiles ?? [])]),
+    inputs: input.inputs ?? {}
+  };
+}
+
+async function runCompile(input: CompileInput): Promise<{ out: RustCompileOutput; tracking: SlideTracking | null; usesUrls: boolean; diagnostics: Diagnostic[]; entryCount: number }> {
+  let { files: allFiles, tracking, usesUrls } = await mergeFiles(input);
+  await syncBinaries(input.root, allFiles, projectPathsOf(input));
+  const request = (files: ProjectFile[]): OverlayRequest => ({
+    root: input.root,
+    main: mainPathOf(input),
+    overlay: overlayOf(files),
+    inputs: input.inputs ?? {},
+    queryLabel: tracking ? SLIDE_MARKER_LABEL : undefined
+  });
+  let out = await invoke<RustCompileOutput>('compile_svg', { req: request(allFiles) });
+  let diagnostics = toDiagnostics(out.diagnostics);
+
+  // 目印のせいで壊れた可能性があれば、目印なしでやり直す
+  if (tracking && !out.ok && touchesMarker(diagnostics, tracking)) {
+    ({ files: allFiles } = await mergeFiles({ ...input, trackSlides: false }));
+    tracking = null;
+    out = await invoke<RustCompileOutput>('compile_svg', { req: request(allFiles) });
+    diagnostics = toDiagnostics(out.diagnostics);
   }
-  return { typst: await getTypst(), allFiles, tracking, usesUrls };
+  return { out, tracking, usesUrls, diagnostics: restoreColumns(diagnostics, tracking), entryCount: 0 };
 }
 
 async function runSvgCompile(input: CompileInput, isStale: () => boolean): Promise<CompileResult | null> {
   if (isStale()) return null;
   try {
-    const prepared = await prepare(input);
-    const { typst, usesUrls } = prepared;
-    let { allFiles, tracking } = prepared;
-    if (isStale()) return null;
-    const compiler = await typst.getCompiler();
-    const mainFilePath = mainPathOf(input);
-    const inputs = input.inputs ?? {};
-
-    await syncFiles(compiler, allFiles);
-    let res = await compiler.compile({ mainFilePath, inputs, diagnostics: 'full' });
+    const { out, tracking, usesUrls, diagnostics } = await runCompile(input);
     if (isStale()) return null;
 
-    // 目印のせいで壊れた可能性があれば、目印なしでやり直す
-    if (tracking && !res?.result && touchesMarker(parseDiagnostics(res?.diagnostics), tracking)) {
-      ({ files: allFiles } = await mergeFiles({ ...input, trackSlides: false }));
-      tracking = null;
-      await syncFiles(compiler, allFiles);
-      res = await compiler.compile({ mainFilePath, inputs, diagnostics: 'full' });
-      if (isStale()) return null;
-    }
-
-    const diagnostics = restoreColumns(parseDiagnostics(res?.diagnostics), tracking);
-
-    if (res?.result) {
-      const svg = await typst.svg({ vectorData: res.result });
-      if (isStale()) return null;
+    if (out.ok) {
       let slideStarts: number[] | undefined;
       if (input.trackSlides) {
-        let found: unknown = null;
-        if (tracking) {
-          try {
-            found = await compiler.runWithWorld({ mainFilePath, inputs }, async (world) => {
-              await world.compile({ diagnostics: 'none' });
-              return world.query({ selector: `<${SLIDE_MARKER_LABEL}>`, field: 'value' });
-            });
-          } catch {}
-        }
         const entry = input.files.find((f) => f.path === input.entryFile);
         const count = tracking?.slideCount ?? (entry?.kind === 'text' ? countSlides(entry.content) : 0);
-        slideStarts = slideStartPages(count, found);
+        slideStarts = slideStartPages(count, tracking ? out.markers : null);
       }
-      return { ok: true, svg, diagnostics, slideStarts, usesUrls };
+      return { ok: true, pages: out.pages, diagnostics, slideStarts, usesUrls };
     }
 
     const error = diagnostics.length > 0 ? formatDiagnostics(diagnostics) : t('コンパイルに失敗しました。');
@@ -415,28 +345,28 @@ export function compilePreview(input: CompileInput): Promise<CompileResult | nul
   return enqueue(() => runSvgCompile(input, () => generation !== previewGeneration));
 }
 
-/** 公開などで使う、打ち切られない SVG コンパイル */
+/** 打ち切られない SVG コンパイル */
 export function compileSvg(input: CompileInput): Promise<CompileResult> {
   return enqueue(async () => (await runSvgCompile({ ...input, trackSlides: false }, () => false))!);
 }
 
-/** プロジェクト全体を PDF バイト列にコンパイルする */
-export function compilePdf(input: CompileInput): Promise<PdfResult> {
+/** プロジェクト全体を PDF にコンパイルし、`outPath` に書き出す */
+export function compilePdf(input: CompileInput, outPath: string): Promise<PdfResult> {
   return enqueue(async () => {
     try {
-      const { typst, allFiles } = await prepare({ ...input, trackSlides: false });
-      const compiler = await typst.getCompiler();
-      await syncFiles(compiler, allFiles);
-
-      const res = await compiler.compile({
-        mainFilePath: mainPathOf(input),
-        inputs: input.inputs ?? {},
-        diagnostics: 'full',
-        format: 1 // CompileFormatEnum.pdf
+      const { files: allFiles } = await mergeFiles({ ...input, trackSlides: false });
+      await syncBinaries(input.root, allFiles, projectPathsOf(input));
+      const res = await invoke<{ ok: boolean; diagnostics: RustDiagnostic[] }>('compile_pdf', {
+        req: {
+          root: input.root,
+          main: mainPathOf(input),
+          overlay: overlayOf(allFiles),
+          inputs: input.inputs ?? {}
+        },
+        out: outPath
       });
-
-      const diagnostics = parseDiagnostics(res?.diagnostics);
-      if (!res?.result) {
+      if (!res.ok) {
+        const diagnostics = toDiagnostics(res.diagnostics);
         return {
           ok: false,
           error:
@@ -445,7 +375,7 @@ export function compilePdf(input: CompileInput): Promise<PdfResult> {
               : t('PDF の生成に失敗しました。コードにエラーがないか確認してください。')
         };
       }
-      return { ok: true, pdf: new Uint8Array(res.result) };
+      return { ok: true };
     } catch (e) {
       return { ok: false, error: String(e) };
     }

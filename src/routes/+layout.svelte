@@ -6,14 +6,46 @@
 	import ToastHost from '#lib/ui/ToastHost.svelte';
 	import { i18n } from '#lib/ui/i18n.svelte.ts';
 	import { theme } from '#lib/ui/theme.svelte.ts';
-	import { session } from '#lib/client/session.svelte.ts';
+	import { goto } from '$app/navigation';
+	import { invoke } from '@tauri-apps/api/core';
+	import { listen } from '@tauri-apps/api/event';
+	import { openTargetProject } from '#lib/client/projectIO.ts';
+	import { toast } from '#lib/ui/toast.svelte.ts';
 
 	let { children }: { children: Snippet } = $props();
 
 	onMount(() => {
 		theme.init();
 		i18n.init();
-		session.load();
+
+		// 「このアプリで開く」（.typ の関連付け・フォルダのドロップ・コマンドライン引数）
+		let opening = false;
+		async function openPending() {
+			if (opening) return;
+			opening = true;
+			try {
+				const targets = await invoke<{ path: string; isDir: boolean }[]>('take_pending_open');
+				let last: string | null = null;
+				for (const target of targets) {
+					try {
+						last = await openTargetProject(target);
+					} catch (e) {
+						toast.error(String(e));
+					}
+				}
+				if (last) await goto(`/editor/${last}`);
+			} finally {
+				opening = false;
+			}
+		}
+		openPending();
+		let unlisten: (() => void) | null = null;
+		let gone = false;
+		listen('open-path', openPending).then((u) => (gone ? u() : (unlisten = u)));
+		return () => {
+			gone = true;
+			unlisten?.();
+		};
 	});
 </script>
 

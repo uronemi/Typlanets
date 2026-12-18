@@ -1,15 +1,4 @@
-import type { PublishArtifactResult } from '#lib/client/publishArtifact.ts';
-
 export type EditorMode = 'pdf' | 'slide';
-export type ArtifactMode = 'slide' | 'pdf';
-
-export interface ProjectPublishedArtifact {
-  slug: string;
-  title: string;
-  mode: ArtifactMode;
-  allowPdfDownload: boolean;
-  updatedAt: string;
-}
 
 export type ProjectFile =
   | {
@@ -21,7 +10,13 @@ export type ProjectFile =
   | {
       path: string; // 例: "images/fig1.png"
       kind: 'binary';
-      content: Uint8Array;
+      /** バイト数 */
+      size: number;
+      /**
+       * 内容。プロジェクトのファイルは、読み込み直後は持たない（ディスク上のものを必要なときに読む）。
+       * 追加直後・プリロード・取得済みの URL ファイルなど、まだディスクにない／手元にあるものだけが持つ。
+       */
+      content?: Uint8Array;
       mimeType: string;
       updatedAt: number;
     };
@@ -29,6 +24,8 @@ export type ProjectFile =
 export interface Project {
   id: string;
   name: string;
+  /** ワークスペースのフォルダ（絶対パス） */
+  root: string;
   entryFile: string; // コンパイルの起点ファイル（通常は "main.typ"）
   mode?: EditorMode; // 表示・編集モード（未設定時は 'pdf' 扱い）
   slideAspect?: '16:9' | '4:3' | 'custom'; // スライドモードの用紙比率
@@ -39,7 +36,6 @@ export interface Project {
   preloadFolders?: string[];
   /** プロジェクト一覧での整理用フォルダ（未設定ならフォルダなし） */
   projectFolder?: string;
-  publishedArtifact?: PublishArtifactResult;
   createdAt: number;
   updatedAt: number;
   /** 一覧のフォルダを移した時刻（updatedAt を変えない操作を同期するため） */

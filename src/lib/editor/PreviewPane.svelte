@@ -21,7 +21,7 @@
 	import type { SlideAspect } from '#lib/slideParser.ts';
 
 	let {
-		svg,
+		pages,
 		error,
 		diagnostics,
 		compiling,
@@ -31,9 +31,10 @@
 		aspect,
 		onSlideIndexChange,
 		onAspectChange,
-		onDiagnosticClick
+		onDiagnosticClick,
+		onPick
 	}: {
-		svg: string;
+		pages: string[];
 		error: string;
 		diagnostics: Diagnostic[];
 		compiling: boolean;
@@ -44,7 +45,16 @@
 		onSlideIndexChange: (index: number) => void;
 		onAspectChange: (aspect: SlideAspect) => void;
 		onDiagnosticClick: (d: Diagnostic) => void;
+		/** ドキュメントのページをダブルクリックした位置（ソースへ戻るために使う） */
+		onPick?: (page: number, x: number, y: number) => void;
 	} = $props();
+
+	let docView = $state<{ revealPoint: (page: number, y: number) => void }>();
+
+	/** プレビュー上の位置（ページ番号は 1 始まり、y は pt）へスクロールする */
+	export function revealPoint(page: number, y: number) {
+		docView?.revealPoint(page, y);
+	}
 
 	const ZOOM_STEPS = [50, 67, 75, 90, 100, 110, 125, 150, 175, 200, 250, 300];
 	const ZOOM_KEY = 'typlanets-preview-zoom';
@@ -86,7 +96,7 @@
 	const warningCount = $derived(diagnostics.length - errorCount);
 	const pageCount = $derived(slidePages.length);
 	const safeIndex = $derived(pageCount > 0 ? Math.min(slideIndex, pageCount - 1) : 0);
-	const stageSvg = $derived(mode === 'slide' && pageCount > 0 ? slidePages[safeIndex] : svg);
+	const showSingle = $derived(mode === 'slide' && pageCount > 0);
 
 	// エラーが新たに出たら診断パネルを開く
 	$effect(() => {
@@ -185,13 +195,17 @@
 		aria-label={t('プレビュー')}
 		onkeydown={onStageKeydown}
 	>
-		{#if !stageSvg && (!error || diagnostics.length > 0)}
+		{#if pages.length === 0 && (!error || diagnostics.length > 0)}
 			<div class="placeholder">
 				{#if compiling}<Spinner size={18} /> {t('コンパイルしています…')}{:else if errorCount > 0}{t('エラーを修正するとプレビューが表示されます')}{:else}{t('プレビューはここに表示されます')}{/if}
 			</div>
-		{:else if stageSvg}
+		{:else}
 			<div class="paper" class:stale={errorCount > 0} style:width="{zoom}%" style:max-width="{Math.round(9 * zoom)}px">
-				<SvgView svg={stageSvg} paper={mode !== 'slide' || pageCount === 0} />
+				{#if showSingle}
+					<SvgView svg={slidePages[safeIndex]} />
+				{:else}
+					<SvgView bind:this={docView} {pages} paper onpick={onPick} />
+				{/if}
 			</div>
 		{/if}
 		{#if error && diagnostics.length === 0}
@@ -230,7 +244,7 @@
 				{#if warningCount > 0}
 					<span class="count warning"><TriangleAlert size={12} aria-hidden={true} />{warningCount}</span>
 				{/if}
-				{#if errorCount > 0 && stageSvg}
+				{#if errorCount > 0 && pages.length > 0}
 					<span class="diag-note">{t('直前に成功したプレビューを表示しています')}</span>
 				{/if}
 			</button>

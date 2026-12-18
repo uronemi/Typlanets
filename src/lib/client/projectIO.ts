@@ -3,22 +3,12 @@
  * 画面遷移や通知は呼び出し側で行う。
  */
 import { t } from '#lib/ui/i18n.svelte.ts';
-import { projectRepo, type EditorMode, type ProjectFile } from '#lib/storage/index.ts';
+import { open } from '@tauri-apps/plugin-dialog';
+import { projectRepo, fsRepo, loadBinaries, type EditorMode } from '#lib/storage/index.ts';
 import { buildFontPreamble } from '#lib/fontCatalog.ts';
 import { preferences } from '#lib/client/preferences.svelte.ts';
-import { browserFileToProjectFile } from '#lib/preloadFiles.ts';
-import { normalizeProjectPath } from '#lib/paths.ts';
 import { buildProjectZip, buildProjectsZip, parseProjectZip, safeFileName } from '#lib/client/projectZip.ts';
 import { downloadBytes } from '#lib/client/download.ts';
-
-/** ブラウザのストレージが勝手に消されないよう、永続化を（まだなら）お願いする */
-export async function requestPersistence(): Promise<void> {
-	try {
-		if (navigator.storage?.persist && !(await navigator.storage.persisted())) {
-			await navigator.storage.persist();
-		}
-	} catch {}
-}
 
 /** 空のプロジェクトを作り、その id を返す */
 export async function createBlankProject(params: { name: string; mode: EditorMode; folder?: string }): Promise<string> {
@@ -37,39 +27,31 @@ export async function createBlankProject(params: { name: string; mode: EditorMod
 			projectFolder: params.folder || undefined
 		}
 	);
-	requestPersistence();
 	return created.id;
 }
 
-/** 単一の .typ ファイルからプロジェクトを作る */
-export async function createProjectFromTypFile(file: File): Promise<string> {
-	const path = normalizeProjectPath(file.name) ?? 'main.typ';
-	const created = await projectRepo.createProject(file.name.replace(/\.typ$/i, '') || t('読み込んだドキュメント'), [
-		{ path, kind: 'text', content: await file.text(), updatedAt: Date.now() }
-	]);
-	requestPersistence();
-	return created.id;
+/** OS のダイアログでフォルダを選び、プロジェクトとして開く。キャンセルなら null */
+export async function openFolderProject(): Promise<string | null> {
+	const picked = await open({ directory: true, multiple: false });
+	if (typeof picked !== 'string') return null;
+	return (await fsRepo.openFolder(picked)).id;
 }
 
-/** フォルダ選択（webkitdirectory）で得たファイル群からプロジェクトを作る。読み込めるファイルがなければ null */
-export async function createProjectFromFolder(list: File[]): Promise<string | null> {
-	let folderName = t('読み込んだフォルダ');
-	const files: ProjectFile[] = [];
-	for (const file of list) {
-		const rel = file.webkitRelativePath || file.name;
-		const parts = rel.split('/');
-		if (parts.length > 1) folderName = parts[0];
-		const inner = parts.length > 1 ? parts.slice(1).join('/') : file.name;
-		// .git などの隠しファイル・フォルダは読み込まない
-		if (inner.split('/').some((seg) => seg.startsWith('.'))) continue;
-		const path = normalizeProjectPath(inner);
-		if (!path) continue;
-		files.push(await browserFileToProjectFile(file, path));
-	}
-	if (files.length === 0) return null;
-	const created = await projectRepo.createProject(folderName, files);
-	requestPersistence();
-	return created.id;
+/** OS のダイアログで .typ ファイルを選び、そのフォルダをプロジェクトとして開く（選んだファイルが起点） */
+export async function openTypFileProject(): Promise<string | null> {
+	const picked = await open({ multiple: false, filters: [{ name: 'Typst', extensions: ['typ'] }] });
+	if (typeof picked !== 'string') return null;
+	const i = Math.max(picked.lastIndexOf('/'), picked.lastIndexOf('\\'));
+	const dir = picked.slice(0, i);
+	const name = picked.slice(i + 1);
+	return (await fsRepo.openFolder(dir, { entryFile: name })).id;
+}
+
+/** 「このアプリで開く」で渡されたフォルダ・.typ ファイルをプロジェクトとして開き、id を返す */
+export async function openTargetProject(target: { path: string; isDir: boolean }): Promise<string> {
+	if (target.isDir) return (await fsRepo.openFolder(target.path)).id;
+	const i = Math.max(target.path.lastIndexOf('/'), target.path.lastIndexOf('\\'));
+	return (await fsRepo.openFolder(target.path.slice(0, i), { entryFile: target.path.slice(i + 1) })).id;
 }
 
 /** バックアップ zip（単一プロジェクト／すべて）からプロジェクトを復元し、作った id を返す */
@@ -88,14 +70,13 @@ export async function createProjectsFromZip(file: File): Promise<string[]> {
 		});
 		ids.push(created.id);
 	}
-	requestPersistence();
 	return ids;
 }
 
 export async function exportProjectZip(id: string): Promise<void> {
 	const full = await projectRepo.getProject(id);
 	if (!full) return;
-	downloadBytes(buildProjectZip(full), `${safeFileName(full.name)}.zip`, 'application/zip');
+	downloadBytes(buildProjectZip(await loadBinaries(full)), `${safeFileName(full.name)}.zip`);
 }
 
 /** すべてのプロジェクトを 1 つの zip にして保存する。書き出した件数を返す */
@@ -103,6 +84,6 @@ export async function exportAllProjectsZip(ids: string[]): Promise<number> {
 	const all = (await Promise.all(ids.map((id) => projectRepo.getProject(id)))).filter((p) => p !== null);
 	if (all.length === 0) return 0;
 	const date = new Date().toLocaleDateString('sv-SE'); // YYYY-MM-DD
-	downloadBytes(buildProjectsZip(all), `typlanets-backup-${date}.zip`, 'application/zip');
+	downloadBytes(buildProjectsZip(await Promise.all(all.map(loadBinaries))), `typlanets-backup-${date}.zip`);
 	return all.length;
 }

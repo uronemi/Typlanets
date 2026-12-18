@@ -1,6 +1,5 @@
 export * from './types';
-export { DEFAULT_MAIN_TYP } from './indexedDbRepo';
-import { indexedDbRepo } from './indexedDbRepo';
+export { DEFAULT_MAIN_TYP, defaultLibraryDir, fsRepo, getLibraryDir, loadBinaries, readBinary, setLibraryDir, withContent } from './fsRepo';
+import { fsRepo } from './fsRepo';
 
-// 将来ログイン状態に応じてクラウド保存実装へ切り替える窓口
-export const projectRepo = indexedDbRepo;
+export const projectRepo = fsRepo;

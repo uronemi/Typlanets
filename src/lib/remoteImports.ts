@@ -108,6 +108,7 @@ export async function resolveRemoteFiles(
 				found.push({
 					path: target,
 					kind: 'binary',
+					size: loaded.data.byteLength,
 					content: loaded.data,
 					mimeType: mimeTypeOf(name),
 					updatedAt: loaded.fetchedAt

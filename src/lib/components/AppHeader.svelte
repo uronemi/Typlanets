@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import Logo from './Logo.svelte';
-	import AccountMenu from './AccountMenu.svelte';
 	import HeaderControls from './HeaderControls.svelte';
 	import { t } from '#lib/ui/i18n.svelte.ts';
 
@@ -33,7 +32,6 @@
 		</nav>
 		<div class="spacer"></div>
 		<HeaderControls />
-		<AccountMenu />
 	</div>
 </header>
 

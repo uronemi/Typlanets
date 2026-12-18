@@ -1,5 +1,4 @@
 import { reparent } from '#lib/paths.ts';
-import { notifyLocalChange } from '#lib/sync/changes.ts';
 import { liftOut, normalizeFolderPath, sortFolders, withAncestors } from './folderPaths';
 
 const LOCAL_KEY = 'typlanets-project-folders';
@@ -71,7 +70,6 @@ class ProjectFolders {
 
 	private changed(): void {
 		this.writeChangedAt(Date.now());
-		notifyLocalChange();
 	}
 
 	private writeChangedAt(value: number): void {

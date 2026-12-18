@@ -1,5 +1,4 @@
-// 編集画面の中身はブラウザの IndexedDB から読むので、サーバで描画しない。
-// どのプロジェクトでも同じ画面になり、オフライン時は service worker が保存済みの画面を返せる。
+// 編集画面の中身はローカルのフォルダから読むので、サーバで描画しない。
 export const ssr = false;
 
 export const load = ({ params }: { params: { id: string } }) => {

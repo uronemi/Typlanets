@@ -2,7 +2,8 @@
   import { t as trans } from '#lib/ui/i18n.svelte.ts';
   import { EditorView, basicSetup } from 'codemirror';
   import { EditorState, type Extension } from '@codemirror/state';
-  import { keymap } from '@codemirror/view';
+  import { hoverTooltip, keymap } from '@codemirror/view';
+  import { autocompletion, snippetCompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
   import { indentWithTab } from '@codemirror/commands';
   import { HighlightStyle, indentUnit, syntaxHighlighting } from '@codemirror/language';
   import { lintGutter, setDiagnostics, type Diagnostic as CmDiagnostic } from '@codemirror/lint';
@@ -10,6 +11,7 @@
   import { typst_lezer, typstLezerLinter } from 'codemirror-lang-typst/lezer';
   import { onMount } from 'svelte';
   import type { Diagnostic } from '#lib/compiler.ts';
+  import type { IdeClient, IdeDefinition } from '#lib/editor/ide.ts';
   import { projectCompletionSource, type CompletionData } from '#lib/editor/completion.ts';
 
   let {
@@ -18,6 +20,9 @@
     compact = false,
     label = trans('Typst ソースコード'),
     completion,
+    ide,
+    onjump,
+    onpasteimage,
     onchange
   }: {
     value?: string;
@@ -27,6 +32,12 @@
     label?: string;
     /** プロジェクトのファイルパス・ラベルの補完に使うデータ（省略時は組み込みの補完のみ） */
     completion?: () => CompletionData | null;
+    /** typst-ide（Rust）による補完・ホバー・定義へ移動。省略時は組み込みの補完のみ */
+    ide?: IdeClient;
+    /** 定義へ移動した結果（別ファイルを開く処理は呼び出し側が行う） */
+    onjump?: (target: IdeDefinition) => void;
+    /** 画像が貼り付けられたとき。保存して挿入するテキストを返す（null なら何もしない） */
+    onpasteimage?: (file: File) => Promise<string | null>;
     onchange?: (value: string) => void;
   } = $props();
 
@@ -34,6 +45,93 @@
   // 補完ソースは同じ関数を使い続ける（呼ぶたびに作り直すと、別のソースとみなされて結果が捨てられる）
   const projectSource = projectCompletionSource(() => completion?.() ?? null);
   const projectCompletion = EditorState.languageData.of(() => [{ autocomplete: projectSource }]);
+
+  const COMPLETION_TYPES: Record<string, string> = {
+    func: 'function',
+    type: 'class',
+    param: 'property',
+    constant: 'constant',
+    path: 'text',
+    package: 'namespace',
+    label: 'variable',
+    font: 'text',
+    symbol: 'constant',
+    syntax: 'keyword'
+  };
+
+  async function ideSource(ctx: CompletionContext): Promise<CompletionResult | null> {
+    if (!ide) return null;
+    const res = await ide.complete(ctx.pos, ctx.explicit);
+    if (ctx.aborted || !res || res.items.length === 0) return null;
+    const options: Completion[] = res.items.map((c) => {
+      const base = { label: c.label, detail: c.detail ?? undefined, type: COMPLETION_TYPES[c.kind] ?? 'text' };
+      // Typst のスニペット記法（${name}）は CodeMirror のスニペットとして展開する
+      return c.apply && c.apply.includes('${') ? snippetCompletion(c.apply, base) : c.apply ? { ...base, apply: c.apply } : base;
+    });
+    // 入力ごとに Rust へ問い合わせ直す（絞り込みは CodeMirror 側に任せない）
+    return { from: res.from, options, filter: true };
+  }
+
+  const ideHover = hoverTooltip(async (_view, pos) => {
+    const info = ide ? await ide.hover(pos) : null;
+    if (!info) return null;
+    return {
+      pos,
+      above: true,
+      create() {
+        // 文字列は textContent で入れる（HTML として解釈しない）
+        const dom = document.createElement(info.kind === 'code' ? 'pre' : 'div');
+        dom.className = 'cm-ide-hover';
+        dom.textContent = info.value;
+        return { dom };
+      }
+    };
+  });
+
+  async function gotoDefinition(v: EditorView, pos: number): Promise<boolean> {
+    const target = ide ? await ide.definition(pos) : null;
+    if (!target) return false;
+    if (onjump) onjump(target);
+    v.focus();
+    return true;
+  }
+
+  const ideKeymap = keymap.of([
+    {
+      key: 'F12',
+      run: (v) => {
+        void gotoDefinition(v, v.state.selection.main.head);
+        return true;
+      }
+    }
+  ]);
+
+  // Cmd（Windows / Linux は Ctrl）+ クリックで定義へ移動
+  const ideClick = EditorView.domEventHandlers({
+    mousedown(e, v) {
+      if (!(e.metaKey || e.ctrlKey) || e.button !== 0) return false;
+      const pos = v.posAtCoords({ x: e.clientX, y: e.clientY });
+      if (pos === null) return false;
+      e.preventDefault();
+      void gotoDefinition(v, pos);
+      return true;
+    }
+  });
+
+  // クリップボードの画像を貼り付けたら、呼び出し側で保存してコードを挿入する
+  const pasteImage = EditorView.domEventHandlers({
+    paste(e, v) {
+      const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'));
+      if (!file || !onpasteimage) return false;
+      e.preventDefault();
+      void onpasteimage(file).then((text) => {
+        if (!text) return;
+        const sel = v.state.selection.main;
+        v.dispatch({ changes: { from: sel.from, to: sel.to, insert: text }, selection: { anchor: sel.from + text.length } });
+      });
+      return true;
+    }
+  });
 
   let host: HTMLDivElement;
   let view = $state.raw<EditorView | undefined>(undefined);
@@ -111,6 +209,14 @@
       border: 'none',
       color: 'var(--text-muted)'
     },
+    '.cm-ide-hover': {
+      margin: '0',
+      padding: '6px 10px',
+      maxWidth: '520px',
+      whiteSpace: 'pre-wrap',
+      fontFamily: 'var(--font-mono)',
+      fontSize: '12px'
+    },
     '.cm-diagnostic': { padding: '4px 8px' },
     '.cm-lintRange-error': {
       backgroundImage: 'none',
@@ -158,8 +264,10 @@
           basicSetup,
           theme,
           ...createTypstSupport(),
-          projectCompletion,
+          // IDE があれば typst-ide の補完で組み込みの補完を置き換える（重複を避ける）
+          ide ? [autocompletion({ override: [ideSource] }), ideHover, ideKeymap, ideClick] : projectCompletion,
           compact ? [] : lintGutter(),
+          onpasteimage ? pasteImage : [],
           compact ? EditorView.theme({ '.cm-gutters': { display: 'none' } }) : [],
           EditorView.lineWrapping,
           EditorView.contentAttributes.of({ 'aria-label': label }),
@@ -211,6 +319,11 @@
       effects: EditorView.scrollIntoView(pos, { y: 'center' })
     });
     view.focus();
+  }
+
+  /** カーソル位置（UTF-16 オフセット） */
+  export function cursorOffset(): number {
+    return view?.state.selection.main.head ?? 0;
   }
 
   export function focus() {

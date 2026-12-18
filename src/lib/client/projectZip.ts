@@ -66,7 +66,8 @@ export function safeFileName(name: string): string {
 const toZipDate = (ms: number) => new Date(Math.max(ms || 0, Date.UTC(1980, 0, 2)));
 
 function addFile(out: Zippable, path: string, file: ProjectFile) {
-	const data = file.kind === 'text' ? encoder.encode(file.content) : file.content;
+	if (file.kind === 'binary' && !file.content) throw new Error(`内容が読み込まれていません: ${file.path}`);
+	const data = file.kind === 'text' ? encoder.encode(file.content) : file.content!;
 	// 画像などはすでに圧縮されているので、そのまま格納する
 	out[path] = [data, { level: file.kind === 'text' ? 6 : 0, mtime: toZipDate(file.updatedAt) }];
 }
@@ -189,7 +190,7 @@ export function parseProjectZip(bytes: Uint8Array, fallbackName: string): Import
 	const toFile = (path: string, data: Uint8Array): ProjectFile =>
 		isTextPath(path)
 			? { path, kind: 'text', content: decoder.decode(data), updatedAt: now }
-			: { path, kind: 'binary', content: data, mimeType: mimeTypeOf(path), updatedAt: now };
+			: { path, kind: 'binary', size: data.byteLength, content: data, mimeType: mimeTypeOf(path), updatedAt: now };
 
 	const projects: ImportedProject[] = [];
 	for (const root of [...groups.keys()].sort()) {

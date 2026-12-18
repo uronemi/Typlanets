@@ -24,13 +24,11 @@
 	import Spinner from '#lib/ui/Spinner.svelte';
 	import SegmentedControl from '#lib/ui/SegmentedControl.svelte';
 	import Editor from '#lib/components/Editor.svelte';
-	import FontManager from '#lib/components/FontManager.svelte';
 	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
 	import { toast } from '#lib/ui/toast.svelte.ts';
 	import { theme, type ThemePreference } from '#lib/ui/theme.svelte.ts';
-	import { session } from '#lib/client/session.svelte.ts';
-	import { sync } from '#lib/client/sync.svelte.ts';
-	import { projectRepo, type ProjectFile } from '#lib/storage/index.ts';
+	import { open } from '@tauri-apps/plugin-dialog';
+	import { defaultLibraryDir, getLibraryDir, setLibraryDir, type ProjectFile } from '#lib/storage/index.ts';
 	import {
 		browserFileToProjectFile,
 		deleteGlobalPreloadFile,
@@ -38,26 +36,15 @@
 		saveGlobalPreloadFile
 	} from '#lib/preloadFiles.ts';
 	import { normalizeProjectPath } from '#lib/paths.ts';
-	import type { PublishedArtifactSummary } from '#lib/types/artifacts.ts';
 
 	const sections = $derived([
-		{ id: 'account', label: t('アカウント') },
-		{ id: 'sync', label: t('同期') },
+		{ id: 'storage', label: t('保存先') },
 		{ id: 'appearance', label: t('外観') },
 		{ id: 'fonts', label: t('フォント') },
-		{ id: 'templates', label: t('共通テンプレート') },
-		{ id: 'links', label: t('公開中のリンク') },
-		{ id: 'github', label: 'GitHub' }
+		{ id: 'templates', label: t('共通テンプレート') }
 	]);
 
 	let globalFiles = $state<ProjectFile[]>([]);
-	let artifacts = $state<PublishedArtifactSummary[]>([]);
-	let artifactsLoading = $state(true);
-	let deletingSlug = $state<string | null>(null);
-	let copiedSlug = $state<string | null>(null);
-	let savingAutoPush = $state(false);
-	let accountBusy = $state(false);
-
 	let editing = $state<{ path: string; content: string } | null>(null);
 	let uploadInput = $state<HTMLInputElement>();
 
@@ -67,91 +54,33 @@
 		} catch {}
 	}
 
-	async function loadArtifacts() {
-		artifactsLoading = true;
+	let libraryDir = $state('');
+	let isDefaultLibrary = $state(true);
+
+	async function refreshLibrary() {
 		try {
-			if (!session.state.authenticated) {
-				artifacts = [];
-				return;
-			}
-			const res = await fetch('/api/artifacts');
-			if (!res.ok) throw new Error(`HTTP ${res.status}`);
-			const data = (await res.json()) as { artifacts?: PublishedArtifactSummary[] };
-			artifacts = data.artifacts ?? [];
-		} catch {
-			toast.error(t('公開中のリンクを取得できませんでした。'));
-		} finally {
-			artifactsLoading = false;
-		}
+			libraryDir = await getLibraryDir();
+			isDefaultLibrary = libraryDir === (await defaultLibraryDir());
+		} catch {}
 	}
 
-	onMount(async () => {
+	async function chooseLibrary() {
+		const picked = await open({ directory: true, multiple: false, defaultPath: libraryDir || undefined });
+		if (typeof picked !== 'string') return;
+		await setLibraryDir(picked);
+		await refreshLibrary();
+		toast.success(t('保存先を変更しました。これから作るプロジェクトに適用されます。'));
+	}
+
+	async function resetLibrary() {
+		await setLibraryDir(null);
+		await refreshLibrary();
+	}
+
+	onMount(() => {
 		refreshGlobal();
-		await session.load();
-		loadArtifacts();
-		sync.run({ prompt: true });
+		refreshLibrary();
 	});
-
-	// 同期で共通テンプレートが変わったら読み直す
-	$effect(() => {
-		if (sync.dataVersion) untrack(refreshGlobal);
-	});
-
-	/* ---------------- アカウント ---------------- */
-
-	async function logout() {
-		accountBusy = true;
-		try {
-			await session.logout();
-			artifacts = [];
-			toast.info(t('ログアウトしました。'));
-		} catch {
-			toast.error(t('ログアウトに失敗しました。'));
-		} finally {
-			accountBusy = false;
-		}
-	}
-
-	async function disconnect() {
-		const ok = await dialogs.confirm({
-			title: t('GitHub 連携を解除しますか？'),
-			message:
-				t('GitHub の認可を取り消し、すべての端末でログアウトします。プロジェクトと公開中のリンクは残ります。'),
-			confirmLabel: t('連携を解除'),
-			danger: true
-		});
-		if (!ok) return;
-		accountBusy = true;
-		try {
-			await session.disconnect();
-			artifacts = [];
-			toast.success(t('GitHub 連携を解除しました。'));
-		} catch {
-			toast.error(t('連携の解除に失敗しました。'));
-		} finally {
-			accountBusy = false;
-		}
-	}
-
-	async function setDefaultAutoPush(e: Event) {
-		const input = e.currentTarget as HTMLInputElement;
-		const next = input.checked;
-		savingAutoPush = true;
-		try {
-			const res = await fetch('/api/user/settings', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ defaultAutoPush: next })
-			});
-			if (!res.ok) throw new Error(`HTTP ${res.status}`);
-			session.setDefaultAutoPush(next);
-		} catch {
-			input.checked = !next;
-			toast.error(t('設定を保存できませんでした。'));
-		} finally {
-			savingAutoPush = false;
-		}
-	}
 
 	/* ---------------- 共通テンプレート ---------------- */
 
@@ -206,7 +135,7 @@
 	async function removeTemplate(path: string) {
 		const ok = await dialogs.confirm({
 			title: t`「${path}」を削除しますか？`,
-			message: t`${sync.active ? t('同期している他の端末からも削除されます。') : ''}読み込んでいるプロジェクトはコンパイルできなくなります。`,
+			message: t('読み込んでいるプロジェクトはコンパイルできなくなります。'),
 			confirmLabel: t('削除'),
 			danger: true
 		});
@@ -215,66 +144,6 @@
 		await refreshGlobal();
 	}
 
-	/* ---------------- 公開中のリンク ---------------- */
-
-	function isExpired(iso: string | null) {
-		return Boolean(iso && Date.parse(iso) <= Date.now());
-	}
-
-	function formatDate(iso: string) {
-		return new Date(iso).toLocaleString(dateLocale(), {
-			year: 'numeric',
-			month: 'short',
-			day: 'numeric',
-			hour: '2-digit',
-			minute: '2-digit'
-		});
-	}
-
-	async function copyLink(slug: string) {
-		try {
-			await navigator.clipboard.writeText(`${location.origin}/v/${slug}`);
-			copiedSlug = slug;
-			setTimeout(() => {
-				if (copiedSlug === slug) copiedSlug = null;
-			}, 1500);
-		} catch {
-			toast.error(t('コピーできませんでした。'));
-		}
-	}
-
-	/** 公開停止したリンクをローカルのプロジェクトからも外す */
-	async function clearLocalPublished(slug: string) {
-		const summaries = await projectRepo.listProjects();
-		for (const s of summaries) {
-			const p = await projectRepo.getProject(s.id);
-			if (p?.publishedArtifact?.slug === slug) {
-				await projectRepo.saveProject({ ...p, publishedArtifact: undefined });
-			}
-		}
-	}
-
-	async function unpublish(item: PublishedArtifactSummary) {
-		const ok = await dialogs.confirm({
-			title: t`「${item.title}」の公開を停止しますか？`,
-			message: t('リンクは閲覧できなくなり、データはサーバーから削除されます。'),
-			confirmLabel: t('公開を停止'),
-			danger: true
-		});
-		if (!ok) return;
-		deletingSlug = item.slug;
-		try {
-			const res = await fetch(`/api/artifacts/${encodeURIComponent(item.slug)}`, { method: 'DELETE' });
-			if (!res.ok) throw new Error(`HTTP ${res.status}`);
-			artifacts = artifacts.filter((a) => a.slug !== item.slug);
-			await clearLocalPublished(item.slug);
-			toast.success(t`「${item.title}」の公開を停止しました。`);
-		} catch {
-			toast.error(t('公開を停止できませんでした。'));
-		} finally {
-			deletingSlug = null;
-		}
-	}
 </script>
 
 <svelte:head><title>{t('設定 - Typlanets')}</title></svelte:head>
@@ -290,77 +159,19 @@
 	</nav>
 
 	<div class="content">
-		<section id="account" class="section">
-			<header><h2>{t('アカウント')}</h2></header>
-			{#if !session.loaded}
-				<div class="state"><Spinner /> {t('読み込み中…')}</div>
-			{:else if session.state.authenticated}
-				<div class="account">
-					{#if session.state.avatarUrl}
-						<img class="avatar" src={session.state.avatarUrl} alt="" width="44" height="44" />
-					{/if}
-					<div class="account-info">
-						<p class="account-name">@{session.state.githubUsername ?? session.state.username}</p>
-						<p class="muted">
-							{t('GitHub でサインインしています')}
-							{#if !session.state.connected}<Badge tone="warning">{t('認可の更新が必要')}</Badge>{/if}
-						</p>
-					</div>
-					<div class="account-actions">
-						{#if !session.state.connected}
-							<Button variant="primary" icon={Github} href={session.loginUrl('/settings')}>{t('再認可')}</Button>
-						{/if}
-						<Button icon={LogOut} onclick={logout} disabled={accountBusy}>{t('ログアウト')}</Button>
-					</div>
-				</div>
-				<div class="danger-zone">
-					<div>
-						<p class="dz-title">{t('GitHub 連携を解除')}</p>
-						<p class="muted">{t('GitHub の認可を取り消し、すべての端末でログアウトします。')}</p>
-					</div>
-					<Button variant="danger-ghost" icon={Unlink} onclick={disconnect} disabled={accountBusy}>{t('連携を解除')}</Button>
-				</div>
-			{:else}
-				<div class="signin">
-					<p class="muted">
-						{t('編集と PDF 書き出しはサインインなしで使えます。サインインすると端末間の同期、GitHub への Push、リンク共有が使えます。')}
-					</p>
-					<Button variant="primary" icon={Github} href={session.loginUrl('/settings')}>{t('GitHub でサインイン')}</Button>
-				</div>
-			{/if}
-		</section>
-
-		<section id="sync" class="section">
-			<header>
-				<h2>{t('同期')}</h2>
-				<p class="muted">
-					{t('プロジェクト、共通テンプレート、一覧のフォルダを他の端末と同じ状態にします。同じものを別々に編集した場合は、新しい方で上書きされます。')}
+		<section id="storage" class="section">
+			<header><h2>{t('保存先')}</h2></header>
+			<div class="field">
+				<span class="field-label">{t('新規プロジェクトの保存先')}</span>
+				<code class="path">{libraryDir}</code>
+				<p class="subtle">
+					{t('これから作るプロジェクトのフォルダがここに作られます。既存のプロジェクトは移動しません。iCloud Drive や Dropbox の同期フォルダを指定すると、巨大なファイルや .git の同期に注意が必要です。')}
 				</p>
-			</header>
-			{#if session.state.authenticated}
-				<label class="checkbox">
-					<input
-						type="checkbox"
-						checked={sync.enabled === true}
-						onchange={(e) => sync.setEnabled(e.currentTarget.checked)}
-					/>
-					<span>{t('この端末で同期する')}</span>
-				</label>
-				<p class="field-hint">
-					{t('オンにすると、この端末のデータをサーバーに保存します。オフにしても、サーバーに保存済みのデータは残ります。')}
-				</p>
-				<div class="sync-status">
-					<Button size="sm" icon={RefreshCw} loading={sync.running} disabled={!sync.active} onclick={() => sync.run()}>
-						{t('今すぐ同期')}
-					</Button>
-					{#if sync.lastSyncedAt}
-						<span class="subtle">{t`最終同期 ${formatDate(new Date(sync.lastSyncedAt).toISOString())}`}</span>
-					{/if}
+				<div class="actions">
+					<Button size="sm" onclick={chooseLibrary}>{t('変更…')}</Button>
+					{#if !isDefaultLibrary}<Button size="sm" variant="ghost" onclick={resetLibrary}>{t('既定に戻す')}</Button>{/if}
 				</div>
-				{#if sync.error}<p class="sync-error" role="alert">{sync.error}</p>{/if}
-			{:else}
-				<p class="empty">{t('サインインすると使えます。')}</p>
-			{/if}
+			</div>
 		</section>
 
 		<section id="appearance" class="section">
@@ -382,7 +193,7 @@
 
 		<section id="fonts" class="section">
 			<header><h2>{t('フォント')}</h2></header>
-			<FontManager />
+			<p class="subtle">{t('Mac / Windows にインストール済みのフォントがそのまま使えます。プロジェクト内の fonts/ フォルダにも対応予定です。')}</p>
 		</section>
 
 		<section id="templates" class="section">
@@ -391,7 +202,7 @@
 					<h2>{t('共通テンプレート')}</h2>
 					<p class="muted">
 						{t('全プロジェクトから')} <code>#import "template.typ": *</code>{t('のように読み込めます。')}
-						{sync.active ? t('他の端末と同期します。') : t('このブラウザにだけ保存されます。')}
+						{t('このアプリにだけ保存されます。')}
 					</p>
 				</div>
 				<div class="actions">
@@ -419,61 +230,6 @@
 			{/if}
 		</section>
 
-		<section id="links" class="section">
-			<header><h2>{t('公開中のリンク')}</h2></header>
-			{#if !session.state.authenticated}
-				<p class="empty">{t('共有リンクを発行・管理するにはサインインしてください。')}</p>
-			{:else if artifactsLoading}
-				<div class="state"><Spinner /> {t('読み込み中…')}</div>
-			{:else if artifacts.length === 0}
-				<p class="empty">{t('公開中のリンクはありません。エディタの「共有」から発行できます。')}</p>
-			{:else}
-				<ul class="list">
-					{#each artifacts as a (a.slug)}
-						<li class="artifact">
-							<div class="artifact-main">
-								<a class="artifact-title" href="/v/{a.slug}" target="_blank" rel="noopener noreferrer">
-									{a.title}<ExternalLink size={12} aria-hidden={true} />
-								</a>
-								<p class="subtle">
-									{a.mode === 'slide' ? t('スライド') : t('ドキュメント')} · {t`${a.pageCount} ページ`} · {t`更新 ${formatDate(a.updatedAt)}`}
-									{#if a.expiresAt}· {isExpired(a.expiresAt) ? t('期限切れ') : t`${formatDate(a.expiresAt)} まで`}{/if}
-								</p>
-							</div>
-							{#if isExpired(a.expiresAt)}<Badge tone="danger">{t('期限切れ')}</Badge>{/if}
-							{#if a.allowPdfDownload}<Badge>{t('PDF 可')}</Badge>{/if}
-							<IconButton
-								icon={copiedSlug === a.slug ? Check : Copy}
-								label={t('リンクをコピー')}
-								size="sm"
-								onclick={() => copyLink(a.slug)}
-							/>
-							<Button size="sm" variant="danger-ghost" loading={deletingSlug === a.slug} onclick={() => unpublish(a)}>
-								{t('公開停止')}
-							</Button>
-						</li>
-					{/each}
-				</ul>
-			{/if}
-		</section>
-
-		<section id="github" class="section">
-			<header><h2>GitHub</h2></header>
-			{#if session.state.authenticated}
-				<label class="checkbox">
-					<input
-						type="checkbox"
-						checked={session.state.defaultAutoPush}
-						disabled={savingAutoPush}
-						onchange={setDefaultAutoPush}
-					/>
-					<span>{t('エディタを閉じたときに自動で Push する')}</span>
-				</label>
-				<p class="field-hint">{t('プロジェクトごとに変更できます。')}</p>
-			{:else}
-				<p class="empty">{t('サインインすると使えます。')}</p>
-			{/if}
-		</section>
 	</div>
 </div>
 
@@ -490,17 +246,6 @@
 </Modal>
 
 <style>
-	.sync-status {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-	}
-
-	.sync-error {
-		color: var(--danger);
-		font-size: var(--fs-sm);
-	}
-
 	.page {
 		display: grid;
 		grid-template-columns: 200px 1fr;
@@ -563,6 +308,21 @@
 		min-width: 0;
 	}
 
+	.path {
+		display: block;
+		padding: 6px 10px;
+		border-radius: var(--radius);
+		background: var(--surface-2);
+		font-size: 12px;
+		word-break: break-all;
+	}
+
+	.actions {
+		display: flex;
+		gap: 8px;
+		margin-top: 8px;
+	}
+
 	.section {
 		display: flex;
 		flex-direction: column;
@@ -602,62 +362,6 @@
 		gap: 6px;
 	}
 
-	.account {
-		display: flex;
-		align-items: center;
-		gap: 14px;
-		flex-wrap: wrap;
-	}
-
-	.avatar {
-		border-radius: 50%;
-		border: 1px solid var(--border);
-	}
-
-	.account-info {
-		flex: 1;
-		min-width: 180px;
-	}
-
-	.account-name {
-		font-weight: 600;
-		font-size: var(--fs-lg);
-	}
-
-	.account-info .muted {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-	}
-
-	.account-actions {
-		display: flex;
-		gap: 8px;
-	}
-
-	.danger-zone {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 16px;
-		padding: 12px 16px;
-		border: 1px solid color-mix(in srgb, var(--danger) 30%, var(--border));
-		border-radius: var(--radius);
-		flex-wrap: wrap;
-	}
-
-	.dz-title {
-		font-weight: 600;
-	}
-
-	.signin {
-		display: flex;
-		flex-direction: column;
-		align-items: flex-start;
-		gap: 12px;
-		max-width: 620px;
-	}
-
 	.list {
 		margin: 0;
 		padding: 0;
@@ -687,38 +391,7 @@
 		flex: 1;
 	}
 
-	.artifact-main {
-		flex: 1;
-		min-width: 0;
-	}
-
-	.artifact-title {
-		display: inline-flex;
-		align-items: center;
-		gap: 5px;
-		color: var(--text);
-		font-weight: 600;
-	}
-
-	.artifact-title :global(svg) {
-		color: var(--text-subtle);
-	}
-
-	.artifact-main p {
-		font-size: var(--fs-sm);
-	}
-
 	.empty,
-	.state {
-		color: var(--text-muted);
-	}
-
-	.state {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-	}
-
 	.template-editor {
 		height: 55vh;
 		border: 1px solid var(--border);

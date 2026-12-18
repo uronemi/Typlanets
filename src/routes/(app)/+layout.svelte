@@ -1,11 +1,8 @@
 <script lang="ts">
-	import { onMount, type Snippet } from 'svelte';
+	import type { Snippet } from 'svelte';
 	import AppHeader from '#lib/components/AppHeader.svelte';
-	import { sync } from '#lib/client/sync.svelte.ts';
 
 	let { children }: { children: Snippet } = $props();
-
-	onMount(() => sync.start());
 </script>
 
 <div class="shell">

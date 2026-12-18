@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { t, dateLocale } from '#lib/ui/i18n.svelte.ts';
 	import { onMount, untrack } from 'svelte';
+	import { listen } from '@tauri-apps/api/event';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import {
@@ -25,7 +26,6 @@
 		Trash2,
 		Upload
 	} from '@lucide/svelte';
-	import Github from '#lib/ui/GitHubIcon.svelte';
 	import Button from '#lib/ui/Button.svelte';
 	import IconButton from '#lib/ui/IconButton.svelte';
 	import Banner from '#lib/ui/Banner.svelte';
@@ -35,8 +35,6 @@
 	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
 	import { toast } from '#lib/ui/toast.svelte.ts';
 	import { projectRepo, type EditorMode, type ProjectSummary } from '#lib/storage/index.ts';
-	import { session } from '#lib/client/session.svelte.ts';
-	import { sync } from '#lib/client/sync.svelte.ts';
 	import { buildFolderTree, normalizeFolderPath, type FolderNode } from '#lib/client/folderPaths.ts';
 	import { projectFolders } from '#lib/client/projectFolders.svelte.ts';
 	import { preferences } from '#lib/client/preferences.svelte.ts';
@@ -47,54 +45,21 @@
 		promptRenameFolder
 	} from '#lib/client/projectFolderOps.ts';
 	import {
-		createProjectFromFolder,
-		createProjectFromTypFile,
 		createProjectsFromZip,
 		exportAllProjectsZip,
-		exportProjectZip
+		exportProjectZip,
+		openFolderProject,
+		openTypFileProject
 	} from '#lib/client/projectIO.ts';
-	import {
-		deleteLink,
-		fetchLinks,
-		pushProject,
-		syncStatusLabel,
-		type GitHubLinkInfo,
-		type PushConflictInfo
-	} from '#lib/client/github.ts';
-	import GitHubLinkDialog from '#lib/components/GitHubLinkDialog.svelte';
-	import PushConflictDialog from '#lib/components/PushConflictDialog.svelte';
 	import CreateProjectDialog from '#lib/home/CreateProjectDialog.svelte';
-	import ImportGitHubDialog from '#lib/home/ImportGitHubDialog.svelte';
 	import MoveProjectDialog from '#lib/home/MoveProjectDialog.svelte';
 
-	const INTRO_KEY = 'typlanets-intro-dismissed';
-
-	const TITLE = $derived(t('Typlanets - ブラウザで使える Typst エディタ'));
-	const DESCRIPTION =
-		t('Typlanets は、Typst のドキュメントとスライドをブラウザだけで書けるエディタです。インストールもアカウント登録も不要。日本語フォントに対応し、オフラインでも編集できます。');
-	const jsonLd = (origin: string) =>
-		JSON.stringify([
-			{ '@context': 'https://schema.org', '@type': 'WebSite', name: 'Typlanets', url: `${origin}/`, inLanguage: 'ja' },
-			{
-				'@context': 'https://schema.org',
-				'@type': 'WebApplication',
-				name: 'Typlanets',
-				url: `${origin}/`,
-				description: DESCRIPTION,
-				applicationCategory: 'DesignApplication',
-				operatingSystem: 'Web',
-				inLanguage: 'ja',
-				offers: { '@type': 'Offer', price: '0', priceCurrency: 'JPY' }
-			}
-		]).replace(/</g, '\\u003c');
+	const TITLE = 'Typlanets';
 
 	let projects = $state<ProjectSummary[]>([]);
 	let loading = $state(true);
-	let links = $state<Record<string, GitHubLinkInfo>>({});
 	let query = $state('');
 	let sort = $state<'updated' | 'name'>('updated');
-	let introDismissed = $state(true);
-	let authError = $state<string | null>(null);
 
 	let createOpen = $state(false);
 	let createInit = $state<{ mode: EditorMode; folder: string }>({ mode: 'pdf', folder: '' });
@@ -103,14 +68,6 @@
 	/** プロジェクトをドラッグ中に重なっているフォルダ（'' はフォルダの外） */
 	let dropTarget = $state<string | null>(null);
 
-	let importOpen = $state(false);
-
-	let linkingProject = $state<ProjectSummary | null>(null);
-	let pushingId = $state<string | null>(null);
-	let conflict = $state<{ project: ProjectSummary; info: PushConflictInfo } | null>(null);
-
-	let fileInput = $state<HTMLInputElement>();
-	let folderInput = $state<HTMLInputElement>();
 	let zipInput = $state<HTMLInputElement>();
 
 	const visible = $derived.by(() => {
@@ -127,14 +84,6 @@
 	const shownFolders = (nodes: FolderNode<ProjectSummary>[]) => (searching ? nodes.filter((n) => n.total > 0) : nodes);
 	const ungrouped = $derived(visible.filter((p) => !p.projectFolder));
 
-	const AUTH_ERRORS = $derived<Record<string, string>>({
-		denied: t('GitHub でのサインインがキャンセルされました。'),
-		invalid_state: t('サインインの検証に失敗しました。もう一度お試しください。'),
-		token_exchange_failed: t('GitHub からの認証情報の取得に失敗しました。'),
-		user_fetch_failed: t('GitHub のユーザー情報を取得できませんでした。'),
-		failed: t('サインインに失敗しました。')
-	});
-
 	async function refresh() {
 		const list = (await projectRepo.listProjects()).map((p) => ({
 			...p,
@@ -144,24 +93,7 @@
 		projects = list;
 	}
 
-	async function loadLinks() {
-		await session.load();
-		if (!session.state.authenticated) return;
-		const list = await fetchLinks();
-		links = Object.fromEntries(list.map((l) => [l.resourceId, l]));
-	}
-
 	onMount(() => {
-		try {
-			introDismissed = localStorage.getItem(INTRO_KEY) === '1';
-		} catch {
-			introDismissed = false;
-		}
-		const code = page.url.searchParams.get('auth_error');
-		if (code) {
-			authError = AUTH_ERRORS[code] ?? AUTH_ERRORS.failed;
-			goto('/', { replaceState: true });
-		}
 		(async () => {
 			try {
 				await refresh();
@@ -169,26 +101,18 @@
 				loading = false;
 			}
 		})();
-		loadLinks();
 		preferences.load();
-		sync.run({ prompt: true });
+		// ネイティブメニューの「新規プロジェクト」
+		let unlisten: (() => void) | null = null;
+		let gone = false;
+		listen<string>('menu', (e) => {
+			if (e.payload === 'new-project') openCreate();
+		}).then((u) => (gone ? u() : (unlisten = u)));
+		return () => {
+			gone = true;
+			unlisten?.();
+		};
 	});
-
-	// 同期で他の端末の変更が届いたら読み直す
-	$effect(() => {
-		if (!sync.dataVersion) return;
-		untrack(() => {
-			refresh();
-			loadLinks();
-		});
-	});
-
-	function dismissIntro() {
-		introDismissed = true;
-		try {
-			localStorage.setItem(INTRO_KEY, '1');
-		} catch {}
-	}
 
 	/* ---------------- 作成・インポート ---------------- */
 
@@ -205,17 +129,20 @@
 		return files;
 	}
 
-	async function openTypFile(e: Event) {
-		const [file] = takeFiles(e);
-		if (file) await goto(`/editor/${await createProjectFromTypFile(file)}`);
+	async function openTypFile() {
+		const id = await openTypFileProject().catch((err) => {
+			toast.error(err instanceof Error ? err.message : String(err));
+			return null;
+		});
+		if (id) await goto(`/editor/${id}`);
 	}
 
-	async function openFolder(e: Event) {
-		const files = takeFiles(e);
-		if (files.length === 0) return;
-		const id = await createProjectFromFolder(files);
+	async function openFolder() {
+		const id = await openFolderProject().catch((err) => {
+			toast.error(err instanceof Error ? err.message : String(err));
+			return null;
+		});
 		if (id) await goto(`/editor/${id}`);
-		else toast.error(t('読み込めるファイルがありませんでした。'));
 	}
 
 	async function importZip(e: Event) {
@@ -257,14 +184,9 @@
 	]);
 
 	const importMenu = $derived<MenuItem[]>([
-		{ label: t('.typ ファイルを開く'), icon: FileUp, onSelect: () => fileInput?.click() },
-		{ label: t('フォルダを開く'), icon: FolderUp, onSelect: () => folderInput?.click() },
-		{ label: t('zip から読み込む'), icon: FileArchive, onSelect: () => zipInput?.click() },
-		{
-			label: t('GitHub リポジトリから'),
-			icon: Github,
-			onSelect: () => (importOpen = true)
-		}
+		{ label: t('.typ ファイルを開く'), icon: FileUp, onSelect: () => openTypFile() },
+		{ label: t('フォルダを開く'), icon: FolderUp, onSelect: () => openFolder() },
+		{ label: t('zip から読み込む'), icon: FileArchive, onSelect: () => zipInput?.click() }
 	]);
 
 	/* ---------------- フォルダ ---------------- */
@@ -343,51 +265,17 @@
 	async function remove(p: ProjectSummary) {
 		const ok = await dialogs.confirm({
 			title: t`「${p.name}」を削除しますか？`,
-			message: t`${sync.active ? t('同期している他の端末からも削除されます。') : ''}取り消せません。GitHub リポジトリと公開中のリンクは残ります。`,
+			message: t('フォルダは OS のごみ箱に移動します。'),
 			confirmLabel: t('削除'),
 			danger: true
 		});
 		if (!ok) return;
 		await projectRepo.deleteProject(p.id);
-		if (links[p.id]) {
-			deleteLink(p.id).catch(() => {});
-			const next = { ...links };
-			delete next[p.id];
-			links = next;
-		}
 		await refresh();
 		toast.info(t`「${p.name}」を削除しました。`);
 	}
 
-	async function push(p: ProjectSummary, force = false) {
-		if (pushingId) return;
-		const full = await projectRepo.getProject(p.id);
-		if (!full) return;
-		pushingId = p.id;
-		try {
-			const outcome = await pushProject(full, { force });
-			if (outcome.kind === 'conflict') {
-				conflict = { project: p, info: outcome.conflict };
-				if (outcome.link) links = { ...links, [p.id]: outcome.link };
-				return;
-			}
-			conflict = null;
-			if (outcome.kind === 'error') {
-				toast.error(outcome.message);
-				return;
-			}
-			if (outcome.link) links = { ...links, [p.id]: outcome.link };
-			toast.success(
-				outcome.kind === 'no_changes' ? 'リモートと差分はありませんでした。' : t`「${p.name}」を Push しました。`,
-				outcome.commitUrl ? { action: { label: t('コミットを見る'), href: outcome.commitUrl } } : undefined
-			);
-		} finally {
-			pushingId = null;
-		}
-	}
-
 	function menuFor(p: ProjectSummary): MenuItem[] {
-		const link = links[p.id];
 		const items: MenuItem[] = [
 			{ label: t('名前を変更'), icon: Pencil, onSelect: () => rename(p) },
 			{ label: t('zip で書き出し'), icon: Download, onSelect: () => exportProjectZip(p.id) }
@@ -397,14 +285,6 @@
 				label: t('フォルダに移動'),
 				icon: FolderInput,
 				onSelect: () => (moving = p)
-			});
-		}
-		if (session.state.authenticated) {
-			if (link) items.push({ label: t('GitHub に Push'), icon: Upload, onSelect: () => push(p) });
-			items.push({
-				label: link ? t('GitHub 連携の設定') : t('GitHub リポジトリに紐づける'),
-				icon: link ? Settings2 : Github,
-				onSelect: () => (linkingProject = p)
 			});
 		}
 		items.push({ separator: true }, { label: t('削除'), icon: Trash2, danger: true, onSelect: () => remove(p) });
@@ -423,27 +303,11 @@
 
 <svelte:head>
 	<title>{TITLE}</title>
-	<meta name="google-site-verification" content="5Ge6SWHqQO9RsCd11xvae-dXlHbaOxZdNcGyuUrFnBQ" />
-	<meta name="description" content={DESCRIPTION} />
-	<link rel="canonical" href="{page.url.origin}/" />
-	<meta property="og:type" content="website" />
-	<meta property="og:site_name" content="Typlanets" />
-	<meta property="og:locale" content="ja_JP" />
-	<meta property="og:title" content={TITLE} />
-	<meta property="og:description" content={DESCRIPTION} />
-	<meta property="og:url" content="{page.url.origin}/" />
-	<meta property="og:image" content="{page.url.origin}/icons/og.png" />
-	<meta name="twitter:card" content="summary_large_image" />
-	{@html `<script type="application/ld+json">${jsonLd(page.url.origin)}</script>`}
 </svelte:head>
 
-<input bind:this={fileInput} type="file" accept=".typ,.txt" hidden onchange={openTypFile} />
-<input bind:this={folderInput} type="file" webkitdirectory multiple hidden onchange={openFolder} />
 <input bind:this={zipInput} type="file" accept=".zip,application/zip" hidden onchange={importZip} />
 
 {#snippet projectRow(p: ProjectSummary)}
-	{@const link = links[p.id]}
-	{@const status = pushingId === p.id ? 'syncing' : link?.syncStatus}
 	<li
 		class="row"
 		ondragstart={(e) => onProjectDragStart(e, p.id)}
@@ -457,29 +321,11 @@
 				<span class="row-name">{p.name}</span>
 				<span class="row-meta">
 					{p.mode === 'slide' ? t('スライド') : t('ドキュメント')} · {t`${p.fileCount} ファイル`}
-					{#if link}
-						<span class="repo" title="{link.owner}/{link.repoName} ({link.branch})">
-							<Github size={11} aria-hidden={true} />{link.repoName}
-							{#if status}<span class="dot {status}" title={t(syncStatusLabel[status])}></span>{/if}
-						</span>
-					{/if}
 				</span>
 			</span>
 			<span class="row-time">{relativeTime(p.updatedAt)}</span>
 		</a>
 		<div class="row-actions">
-			{#if link && (status === 'dirty' || status === 'error' || status === 'conflict' || pushingId === p.id)}
-				<Button
-					variant="ghost"
-					size="sm"
-					icon={Upload}
-					loading={pushingId === p.id}
-					disabled={pushingId !== null}
-					onclick={() => push(p)}
-				>
-					Push
-				</Button>
-			{/if}
 			<Menu items={menuFor(p)} label={t`${p.name} の操作`}>
 				{#snippet trigger(props)}
 					<button type="button" class="row-menu" {...props}><Ellipsis size={16} aria-hidden={true} /></button>
@@ -535,25 +381,6 @@
 {/snippet}
 
 <div class="page">
-	{#if authError}
-		<Banner tone="danger" onDismiss={() => (authError = null)}>{authError}</Banner>
-	{/if}
-
-	{#if session.loaded && !session.state.authenticated && !introDismissed}
-		<section class="intro" aria-label={t('はじめに')}>
-			<div class="intro-text">
-				<h2>{t('ブラウザだけで Typst を書く')}</h2>
-				<p>
-					{t('プロジェクトはこのブラウザに保存されます。サインインすると端末間の同期、GitHub への Push、リンク共有が使えます。')}
-				</p>
-			</div>
-			<div class="intro-actions">
-				<a class="intro-signin" href={session.loginUrl('/')}><Github size={15} aria-hidden={true} />{t('GitHub でサインイン')}</a>
-				<button type="button" class="intro-dismiss" onclick={dismissIntro}>{t('閉じる')}</button>
-			</div>
-		</section>
-	{/if}
-
 	<div class="head">
 		<h1>{t('プロジェクト')}</h1>
 		<div class="head-actions">
@@ -591,7 +418,7 @@
 			<p class="muted">{t('ドキュメントでもスライドでも、すぐに書き始められます。')}</p>
 			<div class="empty-actions">
 				<Button variant="primary" icon={Plus} onclick={() => openCreate()}>{t('新規プロジェクト')}</Button>
-				<Button icon={FileUp} onclick={() => fileInput?.click()}>{t('.typ ファイルを開く')}</Button>
+				<Button icon={FileUp} onclick={openTypFile}>{t('.typ ファイルを開く')}</Button>
 			</div>
 		</div>
 	{:else}
@@ -627,26 +454,6 @@
 			</ul>
 		{/if}
 
-		{#if !session.state.authenticated && session.loaded}
-			<p class="footnote">
-				{t('ブラウザのデータを消去するとプロジェクトも消えます。大切なものは GitHub に Push しておいてください。')}
-			</p>
-		{/if}
-	{/if}
-
-	{#if session.state.authenticated}
-		<p class="footnote" role="status">
-			{#if sync.error}
-				<span class="sync-error">{t`同期エラー: ${sync.error}`}</span>
-			{:else if sync.running}
-				{t('同期中…')}
-			{:else if sync.enabled === false}
-				{t('この端末の同期はオフです。')}
-			{:else if sync.active}
-				{t('他の端末と同期しています。')}
-			{/if}
-			<a href="/settings#sync">{t('同期の設定')}</a>
-		</p>
 	{/if}
 </div>
 
@@ -659,37 +466,6 @@
 	onClose={() => (createOpen = false)}
 />
 
-<ImportGitHubDialog open={importOpen} onClose={() => (importOpen = false)} />
-
-{#if linkingProject}
-	<GitHubLinkDialog
-		open={Boolean(linkingProject)}
-		projectId={linkingProject.id}
-		projectName={linkingProject.name}
-		existingLink={links[linkingProject.id] ?? null}
-		defaultAutoPush={session.state.defaultAutoPush}
-		onClose={() => (linkingProject = null)}
-		onSaved={(link, message) => {
-			links = { ...links, [link.resourceId]: link };
-			linkingProject = null;
-			toast.success(message);
-		}}
-		onUnlinked={(resourceId, message) => {
-			const next = { ...links };
-			delete next[resourceId];
-			links = next;
-			linkingProject = null;
-			toast.success(message);
-		}}
-	/>
-{/if}
-
-<PushConflictDialog
-	conflict={conflict?.info ?? null}
-	pushing={pushingId !== null}
-	onForce={() => conflict && push(conflict.project, true)}
-	onClose={() => (conflict = null)}
-/>
 
 <style>
 	.page {
@@ -712,16 +488,6 @@
 		background: var(--grad-sky-glow), var(--grad-sky);
 		color: var(--on-sky);
 		overflow: hidden;
-	}
-
-	.intro h2 {
-		font-size: 18px;
-		margin-bottom: 6px;
-	}
-
-	.intro p {
-		color: var(--on-sky-muted);
-		max-width: 560px;
 	}
 
 	.intro-actions {

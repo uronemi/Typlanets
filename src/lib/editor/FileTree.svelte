@@ -292,15 +292,15 @@
 		await session.deleteFile(ref);
 	}
 
-	function download(ref: FileRef) {
-		const file = session.find(ref);
-		if (!file) return;
-		const content = file.kind === 'text' ? (isActive(ref.scope, ref.path) ? session.source : file.content) : file.content;
+	async function download(ref: FileRef) {
+		const found = session.find(ref);
+		if (!found) return;
+		const file = await session.withContent(found);
 		const blob =
 			file.kind === 'text'
-				? new Blob([content as string], { type: 'text/plain;charset=utf-8' })
-				: new Blob([new Uint8Array(file.content)], { type: file.mimeType });
-		downloadBlob(blob, basename(ref.path));
+				? new Blob([isActive(ref.scope, ref.path) ? session.source : file.content], { type: 'text/plain;charset=utf-8' })
+				: new Blob([new Uint8Array(file.content ?? [])], { type: file.mimeType });
+		await downloadBlob(blob, basename(ref.path));
 	}
 
 	function fileMenu(scope: FileScope, file: ProjectFile): MenuItem[] {

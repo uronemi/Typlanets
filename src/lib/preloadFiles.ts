@@ -1,8 +1,6 @@
 import type { ProjectFile } from './storage/types';
 import { openCachedDb } from './storage/idb';
 import { isTextPath, mimeTypeOf } from './fileTypes';
-import { notifyDeleted, notifySaved } from './sync/changes';
-import { templateKey } from './sync/keys';
 
 const DB_NAME = 'typlanets-global-preload';
 const DB_VERSION = 1;
@@ -18,7 +16,8 @@ function toPlainFile(file: ProjectFile): ProjectFile {
 		: {
 				path: file.path,
 				kind: 'binary',
-				content: new Uint8Array(file.content),
+				size: file.size,
+				content: file.content ? new Uint8Array(file.content) : undefined,
 				mimeType: file.mimeType,
 				updatedAt: file.updatedAt
 			};
@@ -39,7 +38,6 @@ export async function listGlobalPreloadFiles(): Promise<ProjectFile[]> {
 
 export async function saveGlobalPreloadFile(file: ProjectFile): Promise<void> {
 	await putSyncedPreloadFile({ ...file, updatedAt: Date.now() });
-	notifySaved(templateKey(file.path));
 }
 
 /** 時刻を変えず、変更の通知もせずに保存する（同期用） */
@@ -56,7 +54,6 @@ export async function putSyncedPreloadFile(file: ProjectFile): Promise<void> {
 
 export async function deleteGlobalPreloadFile(path: string): Promise<void> {
 	await deleteSyncedPreloadFile(path);
-	notifyDeleted(templateKey(path));
 }
 
 /** 削除の記録も通知もせずに削除する（同期用） */
@@ -89,6 +86,7 @@ export async function browserFileToProjectFile(
 	return {
 		path,
 		kind: 'binary',
+		size: file.size,
 		content: new Uint8Array(await file.arrayBuffer()),
 		mimeType: file.type || mimeTypeOf(path),
 		updatedAt: now

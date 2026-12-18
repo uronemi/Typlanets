@@ -9,15 +9,15 @@ function makeProject(name: string, extra: Partial<Project> = {}): Project {
 	return {
 		id: 'id-' + name,
 		name,
+		root: '/tmp/' + name,
 		entryFile: 'src/doc.typ',
 		mode: 'slide',
 		slideAspect: '4:3',
 		files: [
 			{ path: 'src/doc.typ', kind: 'text', content: '= 見出し\n本文', updatedAt: 1 },
-			{ path: 'img/a.png', kind: 'binary', content: png, mimeType: 'image/png', updatedAt: 1 }
+			{ path: 'img/a.png', kind: 'binary', size: png.length, content: png, mimeType: 'image/png', updatedAt: 1 }
 		],
 		preloadFiles: [{ path: 'tpl.typ', kind: 'text', content: '#let x = 1', updatedAt: 1 }],
-		publishedArtifact: { slug: 'secret-slug' } as Project['publishedArtifact'],
 		createdAt: 1,
 		updatedAt: 1,
 		...extra
@@ -34,9 +34,8 @@ describe('projectZip', () => {
 		expect(p.slideAspect).toBe('4:3');
 		expect(p.files.map((f) => f.path).sort()).toEqual(['img/a.png', 'src/doc.typ']);
 		const img = p.files.find((f) => f.path === 'img/a.png');
-		expect(img?.kind === 'binary' && Array.from(img.content)).toEqual(Array.from(png));
+		expect(img?.kind === 'binary' && Array.from(img.content ?? [])).toEqual(Array.from(png));
 		expect(p.preloadFiles).toMatchObject([{ path: 'tpl.typ', kind: 'text', content: '#let x = 1' }]);
-		expect(new TextDecoder().decode(zip)).not.toContain('secret-slug');
 	});
 
 	it('一括書き出しはプロジェクトごとのフォルダになり、読み込むと全プロジェクトが戻る', () => {

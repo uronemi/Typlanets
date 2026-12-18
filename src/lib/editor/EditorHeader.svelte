@@ -6,60 +6,38 @@
 		FileDown,
 		FileText,
 		Presentation,
-		Share2,
 		PanelLeft,
-		Type,
 		Loader,
 		RefreshCw
 	} from '@lucide/svelte';
-	import Github from '#lib/ui/GitHubIcon.svelte';
 	import Logo from '#lib/components/Logo.svelte';
-	import AccountMenu from '#lib/components/AccountMenu.svelte';
 	import HeaderControls from '#lib/components/HeaderControls.svelte';
 	import { t } from '#lib/ui/i18n.svelte.ts';
-	import Button from '#lib/ui/Button.svelte';
 	import IconButton from '#lib/ui/IconButton.svelte';
 	import SegmentedControl from '#lib/ui/SegmentedControl.svelte';
-	import Popover from '#lib/ui/Popover.svelte';
 	import { dialogs } from '#lib/ui/dialogs.svelte.ts';
-	import { syncStatusLabel } from '#lib/client/github.ts';
-	import GitHubPanel from './GitHubPanel.svelte';
 	import type { ProjectSession } from './projectSession.svelte';
-	import type { GitHubSync } from './githubSync.svelte';
 
 	let {
 		session,
-		sync,
 		sidebarOpen,
 		exportingPdf,
-		githubOpen = $bindable(false),
 		onHome,
 		onToggleSidebar,
 		onExportPdf,
-		onShare,
-		onFonts,
-		onRefreshRemote,
-		onPush,
-		onOpenLinkSettings
+		onRefreshRemote
 	}: {
 		session: ProjectSession;
-		sync: GitHubSync;
 		sidebarOpen: boolean;
 		exportingPdf: boolean;
-		githubOpen?: boolean;
 		onHome: (e: MouseEvent) => void;
 		onToggleSidebar: () => void;
 		onExportPdf: () => void;
-		onShare: () => void;
-		onFonts: () => void;
 		/** URL を参照していないプロジェクトでは null */
 		onRefreshRemote: (() => void) | null;
-		onPush: () => void;
-		onOpenLinkSettings: () => void;
 	} = $props();
 
 	const project = $derived(session.project!);
-	const status = $derived(sync.displayStatus);
 
 	async function rename() {
 		const next = await dialogs.prompt({
@@ -116,44 +94,14 @@
 	</div>
 
 	<div class="right">
-		<Popover label={t('GitHub 同期')} bind:open={githubOpen} width={320}>
-			{#snippet trigger(props)}
-				<button
-					type="button"
-					class="gh-btn"
-					class:attention={status === 'dirty' || status === 'conflict' || status === 'error'}
-					title={status ? `GitHub: ${t(syncStatusLabel[status])}` : t('GitHub 同期')}
-					{...props}
-				>
-					<Github size={15} aria-hidden={true} />
-					<span class="gh-label">{sync.link ? sync.link.repoName : 'GitHub'}</span>
-					{#if status}
-						<span class="gh-dot {status}" aria-label={t(syncStatusLabel[status])}></span>
-					{/if}
-				</button>
-			{/snippet}
-			<GitHubPanel {sync} {onPush} {onOpenLinkSettings} />
-		</Popover>
 		{#if onRefreshRemote}
 			<IconButton icon={RefreshCw} label={t('URL のファイルを取り直す')} tone="on-sky" onclick={onRefreshRemote} />
 		{/if}
-		<IconButton icon={Type} label={t('フォント')} tone="on-sky" onclick={onFonts} />
 		<button type="button" class="sky-btn" onclick={onExportPdf} disabled={exportingPdf} title={t('PDF を書き出す (Ctrl+Shift+E)')} aria-label={t('PDF を書き出す (Ctrl+Shift+E)')}>
 			{#if exportingPdf}<Loader size={14} class="spin" aria-hidden={true} />{:else}<FileDown size={14} aria-hidden={true} />{/if}
 			<span class="hide-sm">PDF</span>
 		</button>
-		<Button
-			variant="primary"
-			size="sm"
-			icon={Share2}
-			onclick={onShare}
-			title={project.publishedArtifact ? t('共有中') : t('共有')}
-			aria-label={project.publishedArtifact ? t('共有中') : t('共有')}
-		>
-			<span class="hide-sm">{project.publishedArtifact ? t('共有中') : t('共有')}</span>
-		</Button>
 		<div class="controls"><HeaderControls /></div>
-		<AccountMenu />
 	</div>
 </header>
 
@@ -269,72 +217,8 @@
 		box-shadow: none;
 	}
 
-	.gh-btn,
-	.sky-btn {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		height: var(--control-h-sm);
-		padding: 0 9px;
-		border: 1px solid rgba(255, 255, 255, 0.2);
-		border-radius: var(--radius);
-		background: rgba(255, 255, 255, 0.06);
-		color: var(--on-sky);
-		font-size: var(--fs-sm);
-		font-weight: 500;
-		white-space: nowrap;
-	}
-
-	.gh-btn:hover,
-	.sky-btn:hover:not(:disabled) {
-		background: rgba(255, 255, 255, 0.14);
-		border-color: rgba(255, 255, 255, 0.35);
-	}
-
 	.sky-btn:disabled {
 		opacity: 0.7;
-	}
-
-	.gh-btn.attention {
-		border-color: rgba(240, 195, 106, 0.6);
-	}
-
-	.gh-label {
-		max-width: 140px;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-
-	.gh-dot {
-		width: 7px;
-		height: 7px;
-		border-radius: 50%;
-		background: #5fd19b;
-	}
-
-	.gh-dot.dirty {
-		background: #f0c36a;
-	}
-
-	.gh-dot.syncing {
-		background: #9fbaff;
-	}
-
-	.gh-dot.conflict,
-	.gh-dot.error {
-		background: #f07380;
-	}
-
-	@media (max-width: 1100px) {
-		.save,
-		.gh-label,
-		.hide-sm {
-			display: none;
-		}
-		/* 文字を隠したボタンに余白だけが残らないようにする */
-		.right :global(.label:has(> .hide-sm)) {
-			display: none;
-		}
 	}
 
 	/* 本文側の狭い画面の判定（900px）と揃える。モード切替はファイルのメニューに移る */

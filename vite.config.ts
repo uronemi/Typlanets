@@ -1,14 +1,11 @@
-import { readFileSync } from 'node:fs';
-import adapter from '@sveltejs/adapter-cloudflare';
+import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
 
-const typstVersion: string = JSON.parse(readFileSync('package.json', 'utf8')).dependencies['@myriaddreamin/typst.ts']
-	?? JSON.parse(readFileSync('package.json', 'utf8')).devDependencies['@myriaddreamin/typst.ts'];
+// Tauri が読み込む固定ポート（tauri.conf.json の devUrl と合わせる）
+const host = process.env.TAURI_DEV_HOST;
 
 export default defineConfig({
-	// WASM の URL に付ける版（Service Worker が古いファイルを返し続けないようにする）
-	define: { __TYPST_VERSION__: JSON.stringify(typstVersion) },
 	plugins: [
 		sveltekit({
 			compilerOptions: {
@@ -16,20 +13,15 @@ export default defineConfig({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
-			adapter: adapter()
+			// SPA として `build/` に出力し、すべての URL を index.html に流す
+			adapter: adapter({ fallback: 'index.html' })
 		})
 	],
-	optimizeDeps: {
-		exclude: [
-			'@myriaddreamin/typst-ts-web-compiler',
-			'@myriaddreamin/typst-ts-renderer'
-		]
-	},
-	ssr: {
-		optimizeDeps: {
-			// @sveltejs/kit を SSR 用に事前バンドルすると kit が二重に読み込まれ、
-			// error() / redirect() が HttpError と認識されず 500 になるため除外する
-			exclude: ['@sveltejs/kit']
-		}
+	clearScreen: false,
+	server: {
+		port: 5173,
+		strictPort: true,
+		host: host || false,
+		watch: { ignored: ['**/src-tauri/**'] }
 	}
 });

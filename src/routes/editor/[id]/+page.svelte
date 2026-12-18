@@ -2,7 +2,11 @@
 	import { t } from '#lib/ui/i18n.svelte.ts';
 	import { onMount, tick, untrack } from 'svelte';
 	import { beforeNavigate, goto } from '$app/navigation';
-	import { Code, Copy, Download, Ellipsis, Eye, FileText, FileUp, Files, LayoutList, House, Presentation, Search } from '@lucide/svelte';
+	import { invoke } from '@tauri-apps/api/core';
+	import { listen } from '@tauri-apps/api/event';
+	import { getCurrentWindow } from '@tauri-apps/api/window';
+	import { createIdeClient, type IdeDefinition } from '#lib/editor/ide.ts';
+	import { Code, Copy, Download, Ellipsis, Eye, FileText, FileUp, Files, LayoutList, House, Presentation, Search, GitBranch } from '@lucide/svelte';
 	import Editor from '#lib/components/Editor.svelte';
 	import Button from '#lib/ui/Button.svelte';
 	import Modal from '#lib/ui/Modal.svelte';
@@ -10,34 +14,24 @@
 	import SegmentedControl from '#lib/ui/SegmentedControl.svelte';
 	import Spinner from '#lib/ui/Spinner.svelte';
 	import { toast } from '#lib/ui/toast.svelte.ts';
-	import { compilePdf, compilePreview, compileSvg, resetTypst, type Diagnostic } from '#lib/compiler.ts';
+	import { compilePdf, compilePreview, type Diagnostic } from '#lib/compiler.ts';
 	import { refreshRemote } from '#lib/remoteCache.ts';
-	import { session as auth } from '#lib/client/session.svelte.ts';
-	import { sync as cloud } from '#lib/client/sync.svelte.ts';
-	import { projectRepo } from '#lib/storage/index.ts';
-	import { projectStamp } from '#lib/storage/indexedDbRepo.ts';
 	import { ProjectSession } from '#lib/editor/projectSession.svelte.ts';
-	import { GitHubSync } from '#lib/editor/githubSync.svelte.ts';
-	import { extractPagesFromTypstSvg } from '#lib/editor/svgPages.ts';
 	import EditorHeader from '#lib/editor/EditorHeader.svelte';
 	import FileTree from '#lib/editor/FileTree.svelte';
 	import SlideCardList from '#lib/editor/SlideCardList.svelte';
 	import ProjectSearch from '#lib/editor/ProjectSearch.svelte';
+	import GitPanel from '#lib/editor/GitPanel.svelte';
 	import type { FileScope } from '#lib/editor/projectSession.svelte.ts';
 	import PreviewPane from '#lib/editor/PreviewPane.svelte';
-	import FontManager from '#lib/components/FontManager.svelte';
-	import PublishDialog from '#lib/components/PublishDialog.svelte';
-	import PushConflictDialog from '#lib/components/PushConflictDialog.svelte';
-	import GitHubLinkDialog from '#lib/components/GitHubLinkDialog.svelte';
 	import { basename } from '#lib/paths.ts';
-	import { downloadBlob } from '#lib/client/download.ts';
+	import { relativePath } from '#lib/editor/completion.ts';
+	import { downloadBlob, pickSavePath } from '#lib/client/download.ts';
 	import { isImagePath } from '#lib/fileTypes.ts';
 
 	let { data }: { data: { id: string } } = $props();
 
 	const project = new ProjectSession();
-	const sync = new GitHubSync(project);
-	project.onPushableChange = () => sync.notifyChange();
 
 	/* ---------------- 表示状態 ---------------- */
 
@@ -49,17 +43,16 @@
 	let mobileView = $state<'code' | 'preview'>('code');
 	let isNarrow = $state(false);
 	let workspace = $state<HTMLDivElement>();
-	let codeEditor = $state<{ jumpTo: (line: number, col?: number, length?: number) => void }>();
-	let sidebarTab = $state<'files' | 'search'>('files');
+	let codeEditor = $state<{ jumpTo: (line: number, col?: number, length?: number) => void; cursorOffset: () => number }>();
+	let sidebarTab = $state<'files' | 'search' | 'git'>('files');
 	let searchPanel = $state<{ focus: () => void }>();
 
-	let svg = $state('');
+	let pages = $state<string[]>([]);
 	let error = $state('');
 	let diagnostics = $state<Diagnostic[]>([]);
 	let compiling = $state(false);
 	// プロジェクト・プリロード・共通テンプレートのどこかが URL を参照しているか
 	let usesUrls = $state(false);
-	let fontVersion = $state(0);
 	// 別タブで共通テンプレートが編集された場合に備え、タブに戻ったら再コンパイルする
 	let refreshVersion = $state(0);
 	// プレビューに表示しているページ（0 始まり）。カードとは 1 対 1 とは限らない
@@ -68,12 +61,6 @@
 	let slideStarts = $state<number[]>([]);
 
 	let exportingPdf = $state(false);
-	let publishOpen = $state(false);
-	let fontsOpen = $state(false);
-	let fontsChanged = false;
-	let linkDialogOpen = $state(false);
-	let githubOpen = $state(false);
-	let leaveAfterPush = $state(false);
 
 	const p = $derived(project.project);
 	const activeFile = $derived(project.activeFile);
@@ -84,7 +71,7 @@
 	const editorDiagnostics = $derived(
 		diagnostics.filter((d) => (d.path ? d.path === project.active.path : project.active.path === project.entryFile))
 	);
-	const slidePages = $derived(project.mode === 'slide' && svg ? splitPages(svg) : []);
+	const slidePages = $derived(project.mode === 'slide' ? pages : []);
 	// 各カードが何ページ分になっているか（はみ出して自動で増えたページを含む）
 	const slidePageSpans = $derived(
 		slideStarts.map((start, i) => (i + 1 < slideStarts.length ? slideStarts[i + 1] : slidePages.length) - start)
@@ -93,14 +80,6 @@
 	function refetchUrls() {
 		refreshRemote();
 		refreshVersion += 1;
-	}
-
-	function splitPages(raw: string): string[] {
-		try {
-			return extractPagesFromTypstSvg(raw);
-		} catch {
-			return [];
-		}
 	}
 
 	/* ---------------- 読み込み ---------------- */
@@ -121,24 +100,43 @@
 		};
 		mq.addEventListener('change', onMq);
 
-		cloud.start();
+		let unlisten: (() => void) | null = null;
+		let watchedRoot = '';
 		let destroyed = false;
-		let release = () => {};
-
-		(async () => {
-			await pullBeforeOpen();
-			if (destroyed) return;
-			release = cloud.hold(data.id);
-			await project.load(data.id);
+		project.load(data.id).then(async () => {
 			if (project.notFound) return;
 			project.refreshGlobalPreloadPaths();
-			try {
-				await auth.load();
-				await sync.load(data.id);
-			} catch {
-				// オフラインなどで GitHub 連携の状態が取れなくても、編集は続けられるようにする
-			}
-		})();
+			// 外部エディタ・git などによる変更を取り込む
+			const root = project.project?.root;
+			if (!root || destroyed) return;
+			watchedRoot = root;
+			unlisten = await listen<{ root: string }>('workspace-changed', (e) => {
+				if (e.payload.root === root) project.applyExternalChanges();
+			});
+			if (destroyed) unlisten();
+			else await invoke('watch_workspace', { root }).catch(() => {});
+		});
+
+		// ネイティブメニュー（フォーカス中のウィンドウにだけ届く）
+		let unlistenMenu: (() => void) | null = null;
+		listen<string>('menu', (e) => {
+			if (e.payload === 'export-pdf') exportPdf();
+			else if (e.payload === 'toggle-sidebar') toggleSidebar();
+			else if (e.payload === 'jump-to-preview') jumpToPreview();
+			else if (e.payload === 'new-project') handleHome().then(() => goto('/'));
+		}).then((u) => (destroyed ? u() : (unlistenMenu = u)));
+
+		// ウィンドウを閉じる前に保存を確定させる。保存できなければ閉じずに知らせる
+		let unlistenClose: (() => void) | null = null;
+		getCurrentWindow()
+			.onCloseRequested(async (e) => {
+				await project.flush().catch(() => {});
+				if (project.saveStatus === 'error') {
+					e.preventDefault();
+					toast.error(t('保存に失敗したため、ウィンドウを閉じませんでした。'));
+				}
+			})
+			.then((u) => (destroyed ? u() : (unlistenClose = u)));
 
 		const onBeforeUnload = (e: BeforeUnloadEvent) => {
 			if (project.saveStatus === 'dirty' || project.saveStatus === 'saving') {
@@ -151,14 +149,16 @@
 			else {
 				refreshVersion += 1;
 				project.refreshGlobalPreloadPaths();
-				pullOnReturn();
 			}
 		};
 		window.addEventListener('beforeunload', onBeforeUnload);
 		document.addEventListener('visibilitychange', onVisibility);
 		return () => {
 			destroyed = true;
-			release();
+			unlisten?.();
+			unlistenMenu?.();
+			unlistenClose?.();
+			if (watchedRoot) invoke('unwatch_workspace', { root: watchedRoot }).catch(() => {});
 			mq.removeEventListener('change', onMq);
 			window.removeEventListener('beforeunload', onBeforeUnload);
 			document.removeEventListener('visibilitychange', onVisibility);
@@ -166,66 +166,72 @@
 		};
 	});
 
-	/* ---------------- 端末間の同期 ---------------- */
-
-	const OPEN_SYNC_TIMEOUT_MS = 3000;
-
-	/** 開く前に他の端末の変更を取り込む。通信が遅い・オフラインの場合は手元の内容で開く */
-	async function pullBeforeOpen() {
-		const options: { allow?: string } = { allow: data.id };
-		const pulled = cloud.run(options);
-		// この端末にないプロジェクトは、取得し終わるまで待つ
-		if (!(await projectRepo.getProject(data.id))) return pulled;
-		await Promise.race([pulled, new Promise((resolve) => setTimeout(resolve, OPEN_SYNC_TIMEOUT_MS))]);
-		options.allow = undefined; // 開いたあとに、遅れて届いた版で差し替えない
-	}
-
-	/** タブに戻ったとき、未保存の編集がなければ新しい版を取り込んで読み直す */
-	async function pullOnReturn() {
-		if (project.saveStatus !== 'saved') return;
-		const stamp = async () => {
-			const saved = await projectRepo.getProject(data.id);
-			return saved ? projectStamp(saved) : 0;
-		};
-		const before = await stamp();
-		await cloud.run({ allow: data.id });
-		if (project.saveStatus !== 'saved' || (await stamp()) === before) return;
-		await project.reload();
-		if (!project.notFound) await sync.load(data.id).catch(() => {});
-	}
-
-	// 同期で共通テンプレートが変わった場合は、補完とプレビューに反映する
-	$effect(() => {
-		if (!cloud.dataVersion) return;
-		untrack(() => {
-			refreshVersion += 1;
-			project.refreshGlobalPreloadPaths();
-		});
-	});
-
 	// アプリ内の遷移では保存を確定させる
 	beforeNavigate(() => {
 		project.flush();
 	});
+
+	/* ---------------- PDF の自動書き出し ---------------- */
+
+	// プロジェクトごとの設定（このアプリ内だけで使うので localStorage に置く）
+	const autoPdfKey = () => `typlanets-auto-pdf:${data.id}`;
+	let autoPdf = $state(false);
+	let lastAutoPdfKey = '';
+	let autoPdfTimer: ReturnType<typeof setTimeout> | undefined;
+
+	onMount(() => {
+		try {
+			autoPdf = localStorage.getItem(autoPdfKey()) === '1';
+		} catch {}
+		return () => clearTimeout(autoPdfTimer);
+	});
+
+	function setAutoPdf(on: boolean) {
+		autoPdf = on;
+		lastAutoPdfKey = '';
+		try {
+			localStorage.setItem(autoPdfKey(), on ? '1' : '0');
+		} catch {}
+		toast.success(on ? t('PDF の自動書き出しをオンにしました。') : t('PDF の自動書き出しをオフにしました。'));
+	}
+
+	/**
+	 * プレビューのコンパイルが成功したら、プロジェクトのフォルダに PDF を書き出す。
+	 * 出力した PDF 自体が外部変更として検知されて再コンパイル → 再出力のループにならないよう、
+	 * テキストの内容が前回の出力時と変わったときだけ書き出す。
+	 */
+	function scheduleAutoPdf(input: ReturnType<typeof project.compileInput>) {
+		clearTimeout(autoPdfTimer);
+		if (!autoPdf || project.mode !== 'pdf' || !input.root) return;
+		const key = input.files.map((f) => (f.kind === 'text' ? `${f.path}\0${f.content}` : `${f.path}\0${f.size}`)).join('\u0001') + `\u0002${input.entryFile}`;
+		if (key === lastAutoPdfKey) return;
+		autoPdfTimer = setTimeout(async () => {
+			const name = basename(input.entryFile).replace(/\.typ$/i, '') || 'document';
+			const res = await compilePdf(input, `${input.root}/${name}.pdf`);
+			if (res.ok) lastAutoPdfKey = key;
+			else toast.error(t('PDF の自動書き出しに失敗しました。'));
+		}, 1500);
+	}
 
 	/* ---------------- コンパイル ---------------- */
 
 	$effect(() => {
 		if (!project.project) return;
 		const input = project.compileInput(); // 依存: project / source / mode / aspect
-		void fontVersion;
 		void refreshVersion;
 		compiling = true;
 		const timer = setTimeout(async () => {
+			await project.settle();
 			const result = await compilePreview(input);
 			if (!result) return; // より新しい要求がある
 			compiling = false;
 			diagnostics = result.diagnostics;
 			usesUrls = result.usesUrls ?? usesUrls;
 			if (result.ok) {
-				svg = result.svg;
+				pages = result.pages;
 				slideStarts = result.slideStarts ?? [];
 				error = '';
+				scheduleAutoPdf(input);
 			} else {
 				error = result.error;
 			}
@@ -279,59 +285,22 @@
 		exportingPdf = true;
 		try {
 			await project.flush();
-			const res = await compilePdf(project.compileInput());
+			const safeName = (p.name || 'document').replace(/[\\/:*?"<>|]/g, '_');
+			const outPath = await pickSavePath(`${safeName}.pdf`, ['pdf']);
+			if (!outPath) return;
+			const res = await compilePdf(project.compileInput(), outPath);
 			if (!res.ok) {
 				toast.error(t`PDF を生成できませんでした。\n${res.error}`);
 				return;
 			}
-			const safeName = (p.name || 'document').replace(/[\\/:*?"<>|]/g, '_');
-			downloadBlob(new Blob([new Uint8Array(res.pdf)], { type: 'application/pdf' }), `${safeName}.pdf`);
+			toast.success(t('PDF を保存しました。'));
 		} finally {
 			exportingPdf = false;
 		}
 	}
 
-	async function compileSvgPages(): Promise<string[]> {
+	async function handleHome() {
 		await project.flush();
-		const result = await compileSvg(project.compileInput());
-		if (!result.ok) {
-			throw new Error(t('コンパイルエラーを直してから公開してください。'));
-		}
-		return extractPagesFromTypstSvg(result.svg);
-	}
-
-	async function compilePdfBytes(): Promise<Uint8Array> {
-		const res = await compilePdf(project.compileInput());
-		if (!res.ok) throw new Error(res.error || t('PDF の生成に失敗しました。'));
-		return res.pdf;
-	}
-
-	async function push(force = false) {
-		const result = await sync.push({ force });
-		if (result.ok) {
-			if (leaveAfterPush) {
-				leaveAfterPush = false;
-				await goto('/');
-				return;
-			}
-			toast.success(
-				result.noChanges ? 'リモートと差分はありませんでした。' : t('GitHub に Push しました。'),
-				result.commitUrl ? { action: { label: t('コミットを見る'), href: result.commitUrl } } : undefined
-			);
-		} else if (!sync.conflict && sync.error) {
-			leaveAfterPush = false;
-			githubOpen = true;
-		}
-	}
-
-	async function handleHome(e: MouseEvent) {
-		await project.flush();
-		if (!sync.link || !sync.autoPush || !sync.hasLocalChanges || !auth.state.connected) return;
-		e.preventDefault();
-		if (sync.pushing) return;
-		leaveAfterPush = true;
-		toast.info(t('変更を GitHub に Push しています…'));
-		await push();
 	}
 
 	/** ファイルを開いて指定位置へ移動する（診断・検索結果から） */
@@ -347,6 +316,59 @@
 		codeEditor?.jumpTo(line, col, length);
 	}
 
+	const ide = createIdeClient(
+		() => project.compileInput(),
+		() => project.active.path
+	);
+
+	/** 1 始まりの行・列へ変換する（列は UTF-16 単位で、エディタの位置と一致） */
+	function lineColOf(text: string, offset: number): { line: number; col: number } {
+		const before = text.slice(0, offset);
+		const line = before.split('\n').length;
+		return { line, col: offset - (before.lastIndexOf('\n') + 1) + 1 };
+	}
+
+	async function jumpToDefinition(target: IdeDefinition) {
+		const scope = project.exists('files', target.path) ? 'files' : project.exists('preload', target.path) ? 'preload' : null;
+		if (!scope) return;
+		const file = project.list(scope).find((f) => f.path === target.path);
+		const text = file?.kind === 'text' ? (target.path === project.active.path ? project.source : file.content) : '';
+		const { line, col } = target.offset === null ? { line: 1, col: 1 } : lineColOf(text, target.offset);
+		await openAt(scope, target.path, line, col);
+	}
+
+	const IMAGE_EXT: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/svg+xml': 'svg' };
+
+	/** 貼り付けた画像を images/ に保存し、現在のファイルからの相対パスで #image(...) を返す */
+	async function pasteImage(file: File): Promise<string | null> {
+		const ext = IMAGE_EXT[file.type];
+		if (!ext) return null;
+		const d = new Date();
+		const pad = (n: number) => String(n).padStart(2, '0');
+		const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+		let path = `images/pasted-${stamp}.${ext}`;
+		for (let n = 2; project.exists('files', path); n++) path = `images/pasted-${stamp}-${n}.${ext}`;
+		const content = new Uint8Array(await file.arrayBuffer());
+		await project.addFiles('files', [{ kind: 'binary', path, size: content.length, content, mimeType: file.type, updatedAt: Date.now() }], false);
+		return `#image("${relativePath(project.active.path, path)}")`;
+	}
+
+	let preview = $state<{ revealPoint: (page: number, y: number) => void }>();
+
+	/** ソースのカーソル位置に対応するプレビュー上の位置へ移動する（ドキュメントモードのみ） */
+	async function jumpToPreview() {
+		if (project.mode !== 'pdf') return;
+		const pos = await ide.jumpFromCursor(codeEditor?.cursorOffset() ?? 0);
+		if (pos) preview?.revealPoint(pos.page, pos.y);
+		else toast.info(t('この位置に対応するプレビューが見つかりません。'));
+	}
+
+	/** プレビューのダブルクリック位置に対応するソースへ移動する */
+	async function jumpToSource(page: number, x: number, y: number) {
+		const target = await ide.jumpFromClick(page, x, y);
+		if (target) await jumpToDefinition(target);
+	}
+
 	function onDiagnosticClick(d: Diagnostic) {
 		const path = d.path ?? project.entryFile;
 		const scope = project.exists('files', path) ? 'files' : project.exists('preload', path) ? 'preload' : null;
@@ -358,15 +380,6 @@
 		sidebarTab = 'search';
 		await tick();
 		searchPanel?.focus();
-	}
-
-	async function closeFonts() {
-		fontsOpen = false;
-		if (fontsChanged) {
-			fontsChanged = false;
-			await resetTypst();
-			fontVersion += 1;
-		}
 	}
 
 	function toggleSidebar() {
@@ -389,13 +402,14 @@
 		input.click();
 	}
 
-	function downloadActive() {
-		const f = activeFile;
-		if (!f) return;
-		if (f.kind === 'text') {
-			downloadBlob(new Blob([project.source], { type: 'text/plain;charset=utf-8' }), basename(f.path));
+	async function downloadActive() {
+		const found = activeFile;
+		if (!found) return;
+		if (found.kind === 'text') {
+			await downloadBlob(new Blob([project.source], { type: 'text/plain;charset=utf-8' }), basename(found.path));
 		} else {
-			downloadBlob(new Blob([new Uint8Array(f.content)], { type: f.mimeType }), basename(f.path));
+			const f = await project.withContent(found);
+			await downloadBlob(new Blob([new Uint8Array(f.kind === 'binary' ? (f.content ?? []) : [])], { type: found.mimeType }), basename(f.path));
 		}
 	}
 
@@ -410,6 +424,12 @@
 
 	const fileMenu = $derived<MenuItem[]>([
 		...modeItems,
+		...(project.mode === 'pdf'
+			? [
+					{ separator: true } as const,
+					{ label: t('PDF を自動で書き出す'), hint: autoPdf ? t('オン') : t('オフ'), icon: FileText, onSelect: () => setAutoPdf(!autoPdf) }
+				]
+			: []),
 		...(isText
 			? [
 					{ label: t('ファイルから読み込んで置き換え'), icon: FileUp, onSelect: replaceFromFile },
@@ -435,9 +455,17 @@
 			binaryUrl = '';
 			return;
 		}
-		const url = URL.createObjectURL(new Blob([new Uint8Array(f.content)], { type: f.mimeType }));
-		binaryUrl = url;
-		return () => URL.revokeObjectURL(url);
+		let url = '';
+		let cancelled = false;
+		project.withContent(f).then((loaded) => {
+			if (cancelled || loaded.kind !== 'binary' || !loaded.content) return;
+			url = URL.createObjectURL(new Blob([new Uint8Array(loaded.content)], { type: f.mimeType }));
+			binaryUrl = url;
+		});
+		return () => {
+			cancelled = true;
+			if (url) URL.revokeObjectURL(url);
+		};
 	});
 
 	function formatBytes(bytes: number): string {
@@ -515,7 +543,7 @@
 {#if project.notFound}
 	<div class="center-state">
 		<h1>{t('プロジェクトが見つかりません')}</h1>
-		<p class="muted">{t('削除されたか、このブラウザには保存されていない可能性があります。')}</p>
+		<p class="muted">{t('フォルダが移動・削除されたか、アプリの一覧から外れている可能性があります。')}</p>
 		<Button variant="primary" href="/" icon={House}>{t('プロジェクト一覧へ')}</Button>
 	</div>
 {:else if !p}
@@ -524,21 +552,12 @@
 	<div class="editor-app">
 		<EditorHeader
 			session={project}
-			{sync}
 			{sidebarOpen}
 			{exportingPdf}
-			bind:githubOpen
 			onHome={handleHome}
 			onToggleSidebar={toggleSidebar}
 			onExportPdf={exportPdf}
-			onShare={() => (publishOpen = true)}
-			onFonts={() => (fontsOpen = true)}
 			onRefreshRemote={usesUrls ? refetchUrls : null}
-			onPush={() => push()}
-			onOpenLinkSettings={() => {
-				githubOpen = false;
-				linkDialogOpen = true;
-			}}
 		/>
 
 		<div
@@ -567,10 +586,15 @@
 						>
 							<Search size={14} aria-hidden={true} />{t('検索')}
 						</button>
+						<button type="button" role="tab" class="sidebar-tab" aria-selected={sidebarTab === 'git'} onclick={() => (sidebarTab = 'git')}>
+							<GitBranch size={14} aria-hidden={true} />{t('Git')}
+						</button>
 					</div>
 					<div class="sidebar-body">
 						{#if sidebarTab === 'files'}
 							<FileTree session={project} />
+						{:else if sidebarTab === 'git'}
+							<GitPanel session={project} />
 						{:else}
 							<ProjectSearch bind:this={searchPanel} session={project} onOpen={openAt} />
 						{/if}
@@ -615,7 +639,7 @@
 								<dt>{t('種類')}</dt>
 								<dd>{activeFile.mimeType}</dd>
 								<dt>{t('サイズ')}</dt>
-								<dd>{formatBytes(activeFile.content.byteLength)}</dd>
+								<dd>{formatBytes(activeFile.size)}</dd>
 							</dl>
 							{#if isImagePath(activeFile.path)}
 								{@const snippet = `#image("${activeFile.path}")`}
@@ -635,6 +659,9 @@
 							bind:this={codeEditor}
 							value={project.source}
 							completion={() => project.completionData()}
+							{ide}
+							onjump={jumpToDefinition}
+							onpasteimage={pasteImage}
 							onchange={(v) => project.setSource(v)}
 							diagnostics={editorDiagnostics}
 							label={t`${project.active.path} のソースコード`}
@@ -662,7 +689,9 @@
 
 			<section class="preview-pane" class:hidden={isNarrow && mobileView !== 'preview'} aria-label={t('プレビュー')}>
 				<PreviewPane
-					{svg}
+					bind:this={preview}
+					onPick={jumpToSource}
+					{pages}
 					{error}
 					{diagnostics}
 					{compiling}
@@ -689,61 +718,6 @@
 			</nav>
 		{/if}
 	</div>
-
-	<Modal open={fontsOpen} title={t('フォント')} size="lg" onClose={closeFonts}>
-		<FontManager onFontsChanged={() => (fontsChanged = true)} />
-		{#snippet footer()}
-			<Button variant="primary" onclick={closeFonts}>{t('完了')}</Button>
-		{/snippet}
-	</Modal>
-
-	<PublishDialog
-		open={publishOpen}
-		defaultTitle={p.name}
-		defaultMode={project.mode}
-		existing={p.publishedArtifact}
-		{compileSvgPages}
-		{compilePdfBytes}
-		onPublished={(r) => project.setPublished(r)}
-		onClose={() => (publishOpen = false)}
-	/>
-
-	<PushConflictDialog
-		conflict={sync.conflict}
-		pushing={sync.pushing}
-		leaveLabel={leaveAfterPush ? t('Push せずに一覧へ戻る') : undefined}
-		onForce={() => push(true)}
-		onLeave={() => {
-			sync.dismissConflict();
-			leaveAfterPush = false;
-			goto('/');
-		}}
-		onClose={() => {
-			sync.dismissConflict();
-			leaveAfterPush = false;
-		}}
-	/>
-
-	{#if auth.state.authenticated}
-		<GitHubLinkDialog
-			open={linkDialogOpen}
-			projectId={p.id}
-			projectName={p.name}
-			existingLink={sync.link}
-			defaultAutoPush={auth.state.defaultAutoPush}
-			onClose={() => (linkDialogOpen = false)}
-			onSaved={(link, message) => {
-				sync.setLink(link);
-				linkDialogOpen = false;
-				toast.success(message);
-			}}
-			onUnlinked={(_, message) => {
-				sync.setLink(null);
-				linkDialogOpen = false;
-				toast.success(message);
-			}}
-		/>
-	{/if}
 {/if}
 
 <style>

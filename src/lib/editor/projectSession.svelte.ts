@@ -1,5 +1,6 @@
 import { t } from '#lib/ui/i18n.svelte.ts';
-import { projectRepo, type EditorMode, type Project, type ProjectFile } from '#lib/storage/index.ts';
+import { dialogs } from '#lib/ui/dialogs.svelte.ts';
+import { projectRepo, withContent, type EditorMode, type Project, type ProjectFile } from '#lib/storage/index.ts';
 import type { CompileInput } from '#lib/compiler.ts';
 import {
 	createEmptySlideCard,
@@ -13,7 +14,6 @@ import {
 	type ParsedDeck,
 	type SlideAspect
 } from '#lib/slideParser.ts';
-import type { PublishArtifactResult } from '#lib/client/publishArtifact.ts';
 import { listGlobalPreloadFiles } from '#lib/preloadFiles.ts';
 import { collectLabels, type CompletionData } from './completion';
 import { ancestorDirs, dirname, isInside, reparent } from '#lib/paths.ts';
@@ -144,6 +144,11 @@ export class ProjectSession {
 		return out;
 	}
 
+	/** 内容を持たないバイナリに、ディスクから内容を読み込んで返す */
+	async withContent(file: ProjectFile): Promise<ProjectFile> {
+		return this.project ? withContent(this.project, file) : file;
+	}
+
 	/** 共通テンプレート（全プロジェクト共通のプリロード）のパス。補完に使う */
 	globalPreloadPaths = $state<string[]>([]);
 
@@ -165,6 +170,7 @@ export class ProjectSession {
 
 	compileInput(): CompileInput {
 		return {
+			root: this.project?.root ?? '',
 			files: this.withSource('files'),
 			preloadFiles: this.withSource('preload'),
 			entryFile: this.entryFile,
@@ -204,6 +210,98 @@ export class ProjectSession {
 		this.openInternal(keep ? previous : { scope: 'files', path: loaded.entryFile });
 		this.saveStatus = 'saved';
 	}
+
+	/**
+	 * ディスク上の変更（外部エディタ・git など）を取り込む。
+	 * 自分の保存による変化は内容が同じなので何も起きない。編集中のファイルが外部でも変わった場合は確認する。
+	 */
+	async applyExternalChanges(): Promise<void> {
+		const id = this.project?.id;
+		if (!id || this.syncingExternal) return;
+		this.syncingExternal = true;
+		try {
+			await this.settle();
+			const fresh = await projectRepo.getProject(id);
+			const current = this.project;
+			if (!fresh || !current) return;
+
+			const typing = this.saveTimer !== null || this.saveStatus === 'dirty';
+			const isEditing = (path: string) =>
+				this.active.scope === 'files' && this.active.path === path && (typing || this.activeFile?.kind === 'text' && this.activeFile.content !== this.source);
+			// 差し替えの前に、開いているファイルを編集中かどうかを決めておく（差し替え後は内容が食い違って見える）
+			const activeEditing = isEditing(this.active.path);
+			const local = new Map(current.files.map((f) => [f.path, f]));
+			const conflicts: ProjectFile[] = [];
+			let changed = false;
+			const files: ProjectFile[] = [];
+
+			for (const f of fresh.files) {
+				const mine = local.get(f.path);
+				if (!mine) {
+					files.push(f);
+					changed = true;
+				} else if (f.kind === 'text' && mine.kind === 'text') {
+					if (f.content === mine.content) {
+						files.push(mine);
+					} else if (isEditing(f.path)) {
+						files.push(mine);
+						conflicts.push(f);
+					} else {
+						files.push(f);
+						changed = true;
+					}
+				} else if (f.kind === 'binary' && mine.kind === 'binary') {
+					// 内容を持つもの（追加直後）はそのまま。ディスクから読んだだけのものはメタ情報を更新する
+					if (mine.content || (mine.size === f.size && mine.updatedAt === f.updatedAt)) {
+						files.push(mine);
+					} else {
+						files.push(f);
+						changed = true;
+					}
+				} else {
+					files.push(f);
+					changed = true;
+				}
+			}
+			if (files.length !== current.files.length || fresh.files.some((f) => !local.has(f.path))) changed = true;
+			const sameFolders =
+				fresh.folders?.length === current.folders?.length && (fresh.folders ?? []).every((d) => current.folders?.includes(d));
+
+			if (changed || !sameFolders) {
+				const entryFile = files.some((f) => f.path === current.entryFile) ? current.entryFile : fresh.entryFile;
+				this.project = { ...current, files, folders: fresh.folders, entryFile };
+				const active = this.activeFile;
+				if (!active) {
+					this.openInternal({ scope: 'files', path: entryFile });
+				} else if (active.kind === 'text' && active.content !== this.source && !activeEditing) {
+					this.source = active.content;
+					this.rebuildDeck();
+				}
+				this.bumpGeneration();
+			}
+
+			for (const f of conflicts) {
+				if (f.kind !== 'text') continue;
+				const reload = await dialogs.confirm({
+					title: t`「${f.path}」が外部で変更されました`,
+					message: t('外部の内容を読み込みますか？ 読み込まない場合は、今の編集内容を保存したときに外部の変更を上書きします。'),
+					confirmLabel: t('外部の内容を読み込む')
+				});
+				if (reload && this.project) {
+					this.project = { ...this.project, files: this.project.files.map((x) => (x.path === f.path ? f : x)) };
+					if (this.active.path === f.path) {
+						this.source = f.content;
+						this.rebuildDeck();
+					}
+					this.bumpGeneration();
+				}
+			}
+		} finally {
+			this.syncingExternal = false;
+		}
+	}
+
+	private syncingExternal = false;
 
 	/** source の変更を project に反映する（保存はしない）。変更があれば true */
 	private commitSource(): boolean {
@@ -262,6 +360,11 @@ export class ProjectSession {
 			return;
 		}
 		this.savePromise = this.persist();
+		await this.savePromise;
+	}
+
+	/** 実行中の保存が終わるまで待つ（追加したファイルがディスクに書かれてからコンパイルするため） */
+	async settle(): Promise<void> {
 		await this.savePromise;
 	}
 
@@ -366,7 +469,7 @@ export class ProjectSession {
 	}
 
 	/** ファイルを追加・上書きし、最初のファイルを開く */
-	async addFiles(scope: FileScope, files: ProjectFile[]): Promise<void> {
+	async addFiles(scope: FileScope, files: ProjectFile[], open = true): Promise<void> {
 		const p = this.project;
 		if (!p || files.length === 0) return;
 		this.commitSource();
@@ -382,6 +485,7 @@ export class ProjectSession {
 			this.bumpGeneration();
 		}
 		await this.saveNow();
+		if (!open) return;
 
 		const first = files[0];
 		if (this.active.scope === scope && this.active.path === first.path) {
@@ -536,13 +640,6 @@ export class ProjectSession {
 		if (!p || this.slideAspect === aspect) return;
 		this.commitSource();
 		this.project = { ...this.project!, slideAspect: aspect };
-		await this.saveNow();
-	}
-
-	async setPublished(result: PublishArtifactResult | undefined): Promise<void> {
-		if (!this.project) return;
-		this.commitSource();
-		this.project = { ...this.project, publishedArtifact: result };
 		await this.saveNow();
 	}
 
