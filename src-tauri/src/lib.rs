@@ -3,6 +3,7 @@ pub mod engine;
 pub mod fs;
 pub mod git;
 pub mod launch;
+pub mod present;
 pub mod watcher;
 mod menu;
 
@@ -36,6 +37,12 @@ pub fn run() {
         })
         .on_menu_event(menu::on_event)
         .manage(launch::PendingOpen::default())
+        .manage(present::PresentSessions::default())
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Destroyed = event {
+                present::on_window_destroyed(tauri::Manager::app_handle(window), window.label());
+            }
+        })
         .manage(commands::Worlds::default())
         .manage(watcher::Watchers::default())
         .invoke_handler(tauri::generate_handler![
@@ -55,6 +62,12 @@ pub fn run() {
             git::git_pull,
             git::git_push,
             launch::take_pending_open,
+            present::present_start,
+            present::present_set_deck,
+            present::present_set_index,
+            present::present_get_snapshot,
+            present::present_toggle_fullscreen,
+            present::present_stop,
             fs::fs_list_tree,
             fs::fs_read_text,
             fs::fs_read_bytes,

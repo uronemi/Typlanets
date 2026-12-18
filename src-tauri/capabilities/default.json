@@ -2,6 +2,6 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "メインウィンドウの権限",
-  "windows": ["main", "win-*"],
+  "windows": ["main", "win-*", "present-*", "audience-*"],
   "permissions": ["core:default", "dialog:default", "opener:default", "core:window:allow-destroy", "core:webview:allow-create-webview-window"]
 }

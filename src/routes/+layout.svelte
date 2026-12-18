@@ -38,10 +38,12 @@
 				opening = false;
 			}
 		}
-		openPending();
+		// 発表者・聴衆のウィンドウでは、Finder などから開かれたファイルを処理しない（編集ウィンドウに任せる）
+		const isPresent = location.pathname.startsWith('/present');
+		if (!isPresent) openPending();
 		let unlisten: (() => void) | null = null;
 		let gone = false;
-		listen('open-path', openPending).then((u) => (gone ? u() : (unlisten = u)));
+		listen('open-path', () => (isPresent ? undefined : openPending())).then((u) => (gone ? u() : (unlisten = u)));
 		return () => {
 			gone = true;
 			unlisten?.();

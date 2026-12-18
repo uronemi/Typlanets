@@ -26,6 +26,8 @@
 	import PreviewPane from '#lib/editor/PreviewPane.svelte';
 	import { basename } from '#lib/paths.ts';
 	import { relativePath } from '#lib/editor/completion.ts';
+	import { buildOutline } from '#lib/slideOutline.ts';
+	import { getCardTitle } from '#lib/slideParser.ts';
 	import { downloadBlob, pickSavePath } from '#lib/client/download.ts';
 	import { isImagePath } from '#lib/fileTypes.ts';
 
@@ -117,6 +119,11 @@
 			else await invoke('watch_workspace', { root }).catch(() => {});
 		});
 
+		// 発表者ビューからのページ送り・終了
+		const offPresent: (() => void)[] = [];
+		listen<number>('present:index', (e) => changeSlideIndex(e.payload)).then((u) => (destroyed ? u() : offPresent.push(u)));
+		listen('present:closed', () => (presenterOn = false)).then((u) => (destroyed ? u() : offPresent.push(u)));
+
 		// ネイティブメニュー（フォーカス中のウィンドウにだけ届く）
 		let unlistenMenu: (() => void) | null = null;
 		listen<string>('menu', (e) => {
@@ -157,6 +164,7 @@
 			destroyed = true;
 			unlisten?.();
 			unlistenMenu?.();
+			offPresent.forEach((off) => off());
 			unlistenClose?.();
 			if (watchedRoot) invoke('unwatch_workspace', { root: watchedRoot }).catch(() => {});
 			mq.removeEventListener('change', onMq);
@@ -277,6 +285,47 @@
 			if (card) project.selectedCardId = card.id;
 		}
 	}
+
+	/* ---------------- 発表者ビュー ---------------- */
+
+	let presenterOn = $state(false);
+
+	/** アウトライン（カードの見出し＋ページ範囲） */
+	const outlineItems = $derived.by(() => {
+		const cards = project.deck.cards.filter((c) => c.kind === 'slide');
+		const titles = cards.map((c, i) => getCardTitle(c, i, project.deck.dialect));
+		return buildOutline(
+			titles,
+			titles.map((_, i) => startPageOf(i)),
+			slidePages.length
+		);
+	});
+
+	async function startPresenter() {
+		if (slidePages.length === 0) return;
+		try {
+			await invoke('present_start', { pages: slidePages, outline: outlineItems, index: slideIndex });
+			presenterOn = true;
+		} catch (e) {
+			toast.error(String(e));
+		}
+	}
+
+	// 発表中の編集（コンパイル成功時のページ更新）を発表者・聴衆のウィンドウへ反映する
+	$effect(() => {
+		if (!presenterOn) return;
+		const deck = { pages: slidePages, outline: outlineItems };
+		if (deck.pages.length === 0) return;
+		untrack(() =>
+			invoke('present_set_deck', { session: getCurrentWindow().label, pages: deck.pages, outline: deck.outline, index: slideIndex })
+		);
+	});
+
+	// ページ送りは Rust を経由して 3 つのウィンドウで揃える（変化がなければ通知されないのでループしない）
+	$effect(() => {
+		const i = slideIndex;
+		if (presenterOn) invoke('present_set_index', { session: getCurrentWindow().label, index: i });
+	});
 
 	/* ---------------- 操作 ---------------- */
 
@@ -690,6 +739,7 @@
 			<section class="preview-pane" class:hidden={isNarrow && mobileView !== 'preview'} aria-label={t('プレビュー')}>
 				<PreviewPane
 					bind:this={preview}
+					onPresenter={startPresenter}
 					onPick={jumpToSource}
 					{pages}
 					{error}

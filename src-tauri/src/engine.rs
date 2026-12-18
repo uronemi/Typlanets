@@ -367,7 +367,7 @@ mod tests {
     #[test]
     fn pdf_is_generated() {
         let dir = tempfile::tempdir().unwrap();
-        let mut w = world(dir.path(), "main.typ", &[("main.typ", "= PDF")]);
+        let w = world(dir.path(), "main.typ", &[("main.typ", "= PDF")]);
         let bytes = compile_pdf(&w).unwrap();
         assert!(bytes.starts_with(b"%PDF"));
     }

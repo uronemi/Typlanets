@@ -9,6 +9,7 @@
 		Minus,
 		Plus,
 		Presentation,
+		MonitorPlay,
 		TriangleAlert,
 	} from '@lucide/svelte';
 	import IconButton from '#lib/ui/IconButton.svelte';
@@ -32,7 +33,8 @@
 		onSlideIndexChange,
 		onAspectChange,
 		onDiagnosticClick,
-		onPick
+		onPick,
+		onPresenter
 	}: {
 		pages: string[];
 		error: string;
@@ -47,6 +49,8 @@
 		onDiagnosticClick: (d: Diagnostic) => void;
 		/** ドキュメントのページをダブルクリックした位置（ソースへ戻るために使う） */
 		onPick?: (page: number, x: number, y: number) => void;
+		/** 発表者ビュー（別ウィンドウ）を開く */
+		onPresenter?: () => void;
 	} = $props();
 
 	let docView = $state<{ revealPoint: (page: number, y: number) => void }>();
@@ -152,6 +156,9 @@
 					disabled={pageCount === 0}
 					onclick={() => (presenting = true)}
 				/>
+				{#if onPresenter}
+					<IconButton icon={MonitorPlay} label={t('発表者ビューを開く')} size="sm" disabled={pageCount === 0} onclick={onPresenter} />
+				{/if}
 			</div>
 			<SegmentedControl
 				label={t('スライドの比率')}
