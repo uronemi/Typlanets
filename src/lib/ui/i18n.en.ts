@@ -691,4 +691,7 @@ export const en: Record<string, string> = {
 	"一時停止": "Pause",
 	"再開": "Resume",
 	"リセット": "Reset",
+	"書き出せるスライドがありません。": "There are no slides to export.",
+	"HTML を書き出しました。": "HTML exported.",
+	"スタンドアロン HTML として書き出す": "Export as standalone HTML",
 };

@@ -28,7 +28,8 @@
 	import { relativePath } from '#lib/editor/completion.ts';
 	import { buildOutline } from '#lib/slideOutline.ts';
 	import { getCardTitle } from '#lib/slideParser.ts';
-	import { downloadBlob, pickSavePath } from '#lib/client/download.ts';
+	import { downloadBlob, pickSavePath, writeAbsolute } from '#lib/client/download.ts';
+	import { buildSlideHtml } from '#lib/client/slideHtml.ts';
 	import { isImagePath } from '#lib/fileTypes.ts';
 
 	let { data }: { data: { id: string } } = $props();
@@ -329,6 +330,23 @@
 
 	/* ---------------- 操作 ---------------- */
 
+	/** 現在のスライドを、単独で開ける HTML ファイルとして書き出す */
+	async function exportSlideHtml() {
+		if (!p || slidePages.length === 0) {
+			toast.info(t('書き出せるスライドがありません。'));
+			return;
+		}
+		const safeName = (p.name || 'slides').replace(/[\\/:*?"<>|]/g, '_');
+		const outPath = await pickSavePath(`${safeName}.html`, ['html']);
+		if (!outPath) return;
+		try {
+			await writeAbsolute(outPath, new TextEncoder().encode(buildSlideHtml(p.name || 'slides', slidePages)));
+			toast.success(t('HTML を書き出しました。'));
+		} catch (e) {
+			toast.error(String(e));
+		}
+	}
+
 	async function exportPdf() {
 		if (!p || exportingPdf) return;
 		exportingPdf = true;
@@ -473,6 +491,9 @@
 
 	const fileMenu = $derived<MenuItem[]>([
 		...modeItems,
+		...(project.mode === 'slide'
+			? [{ separator: true } as const, { label: t('スタンドアロン HTML として書き出す'), icon: Download, onSelect: exportSlideHtml }]
+			: []),
 		...(project.mode === 'pdf'
 			? [
 					{ separator: true } as const,
