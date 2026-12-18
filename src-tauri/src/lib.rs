@@ -30,7 +30,11 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
+            // 更新の公開鍵が未設定でもアプリは起動できるよう、登録の失敗は無視する（更新の確認時にエラーとして表示される）
+            #[cfg(desktop)]
+            let _ = app.handle().plugin(tauri_plugin_updater::Builder::new().build());
             // コマンドライン引数（`typlanets <フォルダ|file.typ>`、Windows / Linux の関連付け）
             launch::push(app.handle(), launch::targets_from_args(std::env::args().skip(1)));
             menu::install(app.handle())

@@ -28,6 +28,8 @@
 	import { toast } from '#lib/ui/toast.svelte.ts';
 	import { theme, type ThemePreference } from '#lib/ui/theme.svelte.ts';
 	import { open } from '@tauri-apps/plugin-dialog';
+	import { getVersion } from '@tauri-apps/api/app';
+	import { checkForUpdate, installUpdate, type UpdateCheck } from '#lib/client/updater.ts';
 	import { defaultLibraryDir, getLibraryDir, setLibraryDir, type ProjectFile } from '#lib/storage/index.ts';
 	import {
 		browserFileToProjectFile,
@@ -41,7 +43,8 @@
 		{ id: 'storage', label: t('保存先') },
 		{ id: 'appearance', label: t('外観') },
 		{ id: 'fonts', label: t('フォント') },
-		{ id: 'templates', label: t('共通テンプレート') }
+		{ id: 'templates', label: t('共通テンプレート') },
+		{ id: 'update', label: t('アプリの更新') }
 	]);
 
 	let globalFiles = $state<ProjectFile[]>([]);
@@ -52,6 +55,31 @@
 		try {
 			globalFiles = await listGlobalPreloadFiles();
 		} catch {}
+	}
+
+	let appVersion = $state('');
+	let updateState = $state<UpdateCheck | null>(null);
+	let checking = $state(false);
+	let installing = $state(false);
+	let progress = $state<number | null>(0);
+
+	async function checkUpdate() {
+		checking = true;
+		updateState = await checkForUpdate();
+		checking = false;
+	}
+
+	async function install() {
+		if (updateState?.status !== 'available' || installing) return;
+		installing = true;
+		progress = 0;
+		try {
+			// 成功するとアプリが再起動する
+			await installUpdate(updateState.update, (r) => (progress = r));
+		} catch (e) {
+			toast.error(t`更新に失敗しました: ${String(e)}`);
+			installing = false;
+		}
 	}
 
 	let libraryDir = $state('');
@@ -80,6 +108,7 @@
 	onMount(() => {
 		refreshGlobal();
 		refreshLibrary();
+		getVersion().then((v) => (appVersion = v)).catch(() => {});
 	});
 
 	/* ---------------- 共通テンプレート ---------------- */
@@ -228,6 +257,29 @@
 					{/each}
 				</ul>
 			{/if}
+		</section>
+
+		<section id="update" class="section">
+			<header><h2>{t('アプリの更新')}</h2></header>
+			<div class="field">
+				<span class="field-label">{t('現在のバージョン')}</span>
+				<code class="path">{appVersion || '—'}</code>
+				<div class="actions">
+					<Button size="sm" onclick={checkUpdate} disabled={checking || installing}>{checking ? t('確認しています…') : t('更新を確認')}</Button>
+					{#if updateState?.status === 'available'}
+						<Button size="sm" onclick={install} disabled={installing}>
+							{installing ? (progress === null ? t('ダウンロード中…') : t`ダウンロード中… ${Math.round((progress ?? 0) * 100)}%`) : t`バージョン ${updateState.version} に更新して再起動`}
+						</Button>
+					{/if}
+				</div>
+				{#if updateState?.status === 'latest'}
+					<p class="subtle">{t('最新のバージョンです。')}</p>
+				{:else if updateState?.status === 'available' && updateState.notes}
+					<p class="subtle">{updateState.notes}</p>
+				{:else if updateState?.status === 'error'}
+					<p class="subtle">{t('更新を確認できませんでした。配布先や公開鍵がまだ設定されていない可能性があります。')}<br />{updateState.message}</p>
+				{/if}
+			</div>
 		</section>
 
 	</div>

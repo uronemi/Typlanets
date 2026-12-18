@@ -43,7 +43,7 @@ npx tauri build --debug --bundles app   # 動作確認用の .app（src-tauri/ta
 | `fs.rs` | ワークスペースの読み書き（原子的書き込み）、ツリー列挙、ごみ箱、AppData の JSON ストア（`store_get/set`）。 |
 | `watcher.rs` | 外部変更の監視（400ms デバウンス、ウィンドウ単位）→ `workspace-changed`。 |
 | `git.rs` | システム `git` の呼び出し（status/init/commit/diff/pull/push）。 |
-| `menu.rs` / `launch.rs` | ネイティブメニュー、「このアプリで開く」・引数起動。 |
+| `menu.rs` / `launch.rs` / `present.rs` | ネイティブメニュー、「このアプリで開く」・引数起動、発表者ビュー（別ウィンドウ 2 枚とセッション）。 |
 
 ### フロント
 | 領域 | パス | 要点 |
@@ -53,6 +53,9 @@ npx tauri build --debug --bundles app   # 動作確認用の .app（src-tauri/ta
 | **エディタ画面** | `src/routes/editor/[id]/+page.svelte` | 薄いグルー層。実体は `editor/projectSession.svelte.ts`（保存・外部変更の取り込み・`flush()`）。IDE は `editor/ide.ts`、Git は `editor/GitPanel.svelte`。 |
 | **スライド** | `src/lib/slideParser.ts` | `serializeSlides(parseSlides(src)) === src` を常に保証。構造編集後は `normalizeDeck()`。 |
 | **URL インポート** | `remoteImports.ts`, `remoteCache.ts` | GitHub ホストの `#import "https://…"` を仮想パスに配置。プロジェクトには含めない。 |
+
+### リリース
+署名・自動更新の手順は `docs/ai/RELEASE.md`。秘密鍵はリポジトリに入れない。
 
 ### 動作確認の注意
 - 画面の確認は `.app` を作って起動する（`tauri dev` のバイナリは computer-use から見つからない）。
